@@ -3,6 +3,7 @@ export type JobSourcePlatform =
   | "linkedin"
   | "indeed"
   | "glassdoor"
+  | "naukri"
   | "apna"
   | "well_found"
   | "career_page"

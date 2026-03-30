@@ -45,6 +45,41 @@ function metaContent(name: string): string {
   return clean(el?.getAttribute("content") || "")
 }
 
+function canonicalUrl(): string {
+  const link = document.querySelector('link[rel="canonical"]')
+  const href = clean(link?.getAttribute("href") || "")
+  const og = metaContent("og:url")
+  return href || og || ""
+}
+
+function formatSalaryFromJsonLd(baseSalary: unknown): string {
+  if (!baseSalary || typeof baseSalary !== "object") return ""
+  const bs = baseSalary as Record<string, unknown>
+  const currency = clean(String(bs.currency || ""))
+  const value = bs.value as Record<string, unknown> | number | string | undefined
+
+  let min: string = ""
+  let max: string = ""
+  let val: string = ""
+  let unitText: string = ""
+
+  if (value && typeof value === "object") {
+    const v = value as Record<string, unknown>
+    unitText = clean(String(v.unitText || v.unit || ""))
+    if (v.minValue != null) min = clean(String(v.minValue))
+    if (v.maxValue != null) max = clean(String(v.maxValue))
+    if (v.value != null) val = clean(String(v.value))
+  } else if (typeof value === "number" || typeof value === "string") {
+    val = clean(String(value))
+  }
+
+  const range = min && max ? `${min}-${max}` : min || max || val
+  if (!range) return ""
+  const unit = unitText ? ` ${unitText}` : ""
+  const cur = currency ? `${currency} ` : ""
+  return clean(`${cur}${range}${unit}`)
+}
+
 /** Many boards (LinkedIn, Indeed, Glassdoor, ATS) embed schema.org JobPosting. */
 function parseJsonLdJobPosting(): Partial<JobIntakePayload> | null {
   const scripts = document.querySelectorAll('script[type="application/ld+json"]')
@@ -80,6 +115,16 @@ function parseJsonLdJobPosting(): Partial<JobIntakePayload> | null {
         description = description.slice(0, 500000)
       }
 
+      const salary = formatSalaryFromJsonLd(node.baseSalary)
+
+      const employment_type = clean(
+        String(
+          node.employmentType ||
+            (Array.isArray(node.employmentType) ? node.employmentType[0] : "") ||
+            ""
+        )
+      )
+
       let location: string | undefined
       const jl = node.jobLocation as Record<string, unknown> | unknown
       if (jl && typeof jl === "object") {
@@ -104,6 +149,8 @@ function parseJsonLdJobPosting(): Partial<JobIntakePayload> | null {
           title,
           company_name: company_name || title,
           location: location || undefined,
+          ...(salary ? { salary } : {}),
+          ...(employment_type ? { employment_type } : {}),
           description
         }
       }
@@ -117,7 +164,79 @@ function detectPlatform(host: string): JobSourcePlatform {
   if (h.includes("linkedin.com")) return "linkedin"
   if (h.includes("indeed.")) return "indeed"
   if (h.includes("glassdoor.")) return "glassdoor"
+  if (h.includes("naukri.com")) return "naukri"
+  // Wellfound (formerly AngelList)
+  if (h.includes("wellfound.com") || h.includes("angel.co")) return "well_found"
   return "career_page"
+}
+
+function extractNaukri(): Partial<JobIntakePayload> {
+  const fromLd = parseJsonLdJobPosting()
+
+  const title =
+    pickText(document, [
+      "h1",
+      '[class*="jd-header-title"]',
+      '[class*="styles_jd-header-title"]',
+      '[data-testid*="job-title"]'
+    ]) || clean(document.title.replace(/\s*[-|].*$/, ""))
+
+  const company =
+    pickText(document, [
+      'a[title][href*="company"]',
+      '[class*="company-name"] a',
+      '[class*="companyName"] a',
+      '[class*="jd-header-comp-name"]',
+      '[data-testid*="company"]'
+    ]) || metaContent("og:site_name")
+
+  const location = pickText(document, [
+    '[class*="loc"]',
+    '[class*="location"]',
+    '[data-testid*="location"]'
+  ])
+
+  const salary =
+    pickText(document, [
+      '[class*="salary"]',
+      '[class*="sal"]',
+      '[data-testid*="salary"]',
+      'span[title*="Lacs"]',
+      'span[title*="Lakh"]'
+    ]) || ""
+
+  const descEl =
+    document.querySelector('[class*="job-desc"]') ||
+    document.querySelector('[class*="jobDescription"]') ||
+    document.querySelector('[class*="dang-inner-html"]') ||
+    document.querySelector("section") ||
+    document.querySelector("main")
+  const description = clean(descEl?.textContent || "")
+
+  const merged: Partial<JobIntakePayload> = {
+    title,
+    company_name: company,
+    location,
+    ...(salary ? { salary } : {}),
+    description
+  }
+
+  if (fromLd) {
+    if (!merged.title && fromLd.title) merged.title = fromLd.title
+    if ((!merged.company_name || merged.company_name.length < 2) && fromLd.company_name) {
+      merged.company_name = fromLd.company_name
+    }
+    if ((!merged.description || merged.description.length < 40) && fromLd.description) {
+      merged.description = fromLd.description
+    }
+    if (!merged.location && fromLd.location) merged.location = fromLd.location
+    if (!merged.salary && fromLd.salary) merged.salary = fromLd.salary
+    if (!merged.employment_type && fromLd.employment_type) {
+      merged.employment_type = fromLd.employment_type
+    }
+  }
+
+  return merged
 }
 
 function extractLinkedIn(): Partial<JobIntakePayload> {
@@ -351,6 +470,7 @@ export function extractJobFromPage(): ExtractResult {
   if (platform === "linkedin") partial = extractLinkedIn()
   else if (platform === "indeed") partial = extractIndeed()
   else if (platform === "glassdoor") partial = extractGlassdoor()
+  else if (platform === "naukri") partial = extractNaukri()
   else partial = extractCareerPage(host)
 
   const title = clean(partial.title)
@@ -377,13 +497,22 @@ export function extractJobFromPage(): ExtractResult {
     }
   }
 
+  const preferredUrl =
+    platform === "naukri"
+      ? canonicalUrl() || url
+      : url
+
   const job: JobIntakePayload = {
     title: title.slice(0, 500),
     company_name: company_name.slice(0, 500),
     location: location?.slice(0, 500),
     source_platform: platform,
-    source_url: url,
+    source_url: preferredUrl,
     description: description.slice(0, 500000),
+    ...(partial.salary ? { salary: clean(String(partial.salary)).slice(0, 255) } : {}),
+    ...(partial.employment_type
+      ? { employment_type: clean(String(partial.employment_type)).slice(0, 100) }
+      : {}),
     ...(partial.skills?.length
       ? {
           skills: partial.skills
@@ -394,6 +523,7 @@ export function extractJobFromPage(): ExtractResult {
     extracted_metadata: {
       hostname: host,
       pathname: window.location.pathname,
+      canonical_url: canonicalUrl() || undefined,
       extracted_at: new Date().toISOString()
     }
   }
