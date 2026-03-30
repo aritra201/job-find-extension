@@ -7,7 +7,9 @@ import {
   setSessionTokens
 } from "~lib/storage-session"
 
-async function parseResponseOrThrow(response: Response): Promise<ApiEnvelope<unknown>> {
+async function parseResponseOrThrow<T = unknown>(
+  response: Response
+): Promise<ApiEnvelope<T>> {
   let payload: ApiEnvelope<unknown> | null = null
   try {
     payload = (await response.json()) as ApiEnvelope<unknown>
@@ -26,7 +28,12 @@ async function parseResponseOrThrow(response: Response): Promise<ApiEnvelope<unk
     throw error
   }
 
-  return payload ?? { data: undefined }
+  return (payload ?? { data: undefined }) as ApiEnvelope<T>
+}
+
+export type AuthRefreshResult = {
+  accessToken: string
+  refreshToken: string
 }
 
 let refreshPromise: Promise<string> | null = null
@@ -44,10 +51,10 @@ async function refreshAccessToken(): Promise<string> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ refresh_token: refreshToken })
   })
-    .then(parseResponseOrThrow)
+    .then((r) => parseResponseOrThrow<AuthRefreshResult>(r))
     .then((response) => {
-      const accessToken = response?.data?.accessToken as string | undefined
-      const nextRefresh = response?.data?.refreshToken as string | undefined
+      const accessToken = response.data?.accessToken
+      const nextRefresh = response.data?.refreshToken
       if (!accessToken || !nextRefresh) throw new Error("Invalid refresh response")
       return setSessionTokens(accessToken, nextRefresh).then(() => accessToken)
     })

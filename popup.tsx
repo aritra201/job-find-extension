@@ -121,7 +121,7 @@ function IndexPopup() {
     setAlreadySaved(false)
     try {
       const result = await requestExtractFromActiveTab()
-      if (!result.ok) {
+      if (result.ok === false) {
         setExtractError(result.error)
         return
       }
