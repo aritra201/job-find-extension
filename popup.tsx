@@ -1,18 +1,9 @@
 import { useCallback, useEffect, useState } from "react"
 
-import {
-  getMeRequest,
-  intakeJobRequest,
-  loginRequest,
-  logoutRequest
-} from "~lib/api"
+import { getMeRequest, intakeJobRequest, loginRequest, logoutRequest } from "~lib/api"
 import { DASHBOARD_URL } from "~lib/config"
 import { EXTRACT_MESSAGE_TYPE, type ExtractResult } from "~lib/extract-job"
-import {
-  clearSessionTokens,
-  hasSessionTokens,
-  setSessionTokens
-} from "~lib/storage-session"
+import { clearSessionTokens, hasSessionTokens, setSessionTokens } from "~lib/storage-session"
 import type { JobIntakePayload } from "~lib/types"
 
 import "./popup.css"
@@ -35,7 +26,7 @@ async function requestExtractFromActiveTab(): Promise<ExtractResult> {
         resolve({
           ok: false,
           error:
-            "Could not read this page. Open a job posting on LinkedIn, Indeed, Glassdoor, Greenhouse, Lever, or Workday — then refresh the tab and try again."
+            "Could not read this page. Open a job posting on LinkedIn, Indeed, Glassdoor, Greenhouse, Lever, or Workday, then refresh the tab and try again."
         })
         return
       }
@@ -146,7 +137,9 @@ function IndexPopup() {
   if (authBusy) {
     return (
       <div className="popup-root">
-        <p className="muted">Loading…</p>
+        <div className="popup-card">
+          <p className="muted">Loading...</p>
+        </div>
       </div>
     )
   }
@@ -154,44 +147,50 @@ function IndexPopup() {
   if (!user) {
     return (
       <div className="popup-root">
-        <p className="eyebrow">HireReach</p>
-        <h1>Sign in to save jobs</h1>
-        <p className="muted">Same account as your dashboard. Tokens stay in this browser.</p>
-        <form className="form-grid" onSubmit={handleLogin}>
-          <label>
-            Email
-            <input
-              autoComplete="email"
-              name="email"
-              onChange={(ev) => setEmail(ev.target.value)}
-              required
-              type="email"
-              value={email}
-            />
-          </label>
-          <label>
-            Password
-            <input
-              autoComplete="current-password"
-              name="password"
-              onChange={(ev) => setPassword(ev.target.value)}
-              required
-              type="password"
-              value={password}
-            />
-          </label>
-          {loginError ? <p className="error-text">{loginError}</p> : null}
-          <button className="primary-btn" disabled={loginLoading} type="submit">
-            {loginLoading ? "Signing in…" : "Login"}
-          </button>
-        </form>
-        <div className="links-row">
-          <a href={DASHBOARD_URL} rel="noreferrer" target="_blank">
-            Open dashboard
-          </a>
-          <a href={`${DASHBOARD_URL}/signup`} rel="noreferrer" target="_blank">
-            Create account
-          </a>
+        <div className="popup-card">
+          <header className="popup-header">
+            <p className="eyebrow">HireReach Extension</p>
+            <h1>Sign in to save jobs</h1>
+            <p className="muted">Same account as your dashboard. Tokens stay in this browser.</p>
+          </header>
+
+          <form className="form-grid" onSubmit={handleLogin}>
+            <label>
+              Email
+              <input
+                autoComplete="email"
+                name="email"
+                onChange={(ev) => setEmail(ev.target.value)}
+                required
+                type="email"
+                value={email}
+              />
+            </label>
+            <label>
+              Password
+              <input
+                autoComplete="current-password"
+                name="password"
+                onChange={(ev) => setPassword(ev.target.value)}
+                required
+                type="password"
+                value={password}
+              />
+            </label>
+            {loginError ? <p className="error-text">{loginError}</p> : null}
+            <button className="primary-btn action-btn" disabled={loginLoading} type="submit">
+              {loginLoading ? "Signing in..." : "Login"}
+            </button>
+          </form>
+
+          <div className="links-row">
+            <a href={DASHBOARD_URL} rel="noreferrer" target="_blank">
+              Open dashboard
+            </a>
+            <a href={`${DASHBOARD_URL}/signup`} rel="noreferrer" target="_blank">
+              Create account
+            </a>
+          </div>
         </div>
       </div>
     )
@@ -202,52 +201,56 @@ function IndexPopup() {
 
   return (
     <div className="popup-root">
-      <p className="eyebrow">HireReach</p>
-      <h1>{displayName}</h1>
-      <p className="muted">Extract the job on the active tab, then save it to your dashboard.</p>
+      <div className="popup-card">
+        <header className="popup-header">
+          <p className="eyebrow">HireReach Extension</p>
+          <h1>{displayName}</h1>
+          <p className="muted">Extract the job on the active tab, then save it to your dashboard.</p>
+        </header>
 
-      <button className="primary-btn" disabled={extractLoading} onClick={handleExtract} type="button">
-        {extractLoading ? "Reading page…" : "Extract job from this page"}
-      </button>
-
-      {extractError ? <p className="error-text">{extractError}</p> : null}
-
-      {extracted ? (
-        <>
-          <dl className="job-preview">
-            <dt>Title</dt>
-            <dd>{extracted.title}</dd>
-            <dt>Company</dt>
-            <dd>{extracted.company_name}</dd>
-            {extracted.location ? (
-              <>
-                <dt>Location</dt>
-                <dd>{extracted.location}</dd>
-              </>
-            ) : null}
-            <dt>Source</dt>
-            <dd>{extracted.source_platform}</dd>
-            <dt>Description</dt>
-            <dd className="desc-snippet">{extracted.description}</dd>
-          </dl>
-          <button className="primary-btn" disabled={saveLoading} onClick={handleSave} type="button">
-            {saveLoading ? "Saving…" : "Save to HireReach"}
-          </button>
-          {saveMessage ? (
-            <p className={saveMessage.includes("saved") ? "success-text" : "error-text"}>
-              {saveMessage}
-            </p>
-          ) : null}
-        </>
-      ) : null}
-
-      <div className="links-row">
-        <a href={`${DASHBOARD_URL}/app/jobs`} rel="noreferrer" target="_blank">
-          View saved jobs
-        </a>
-        <button className="ghost-btn" onClick={handleLogout} type="button">
-          Log out
+        <button className="primary-btn action-btn" disabled={extractLoading} onClick={handleExtract} type="button">
+          {extractLoading ? "Reading page..." : "Extract job from this page"}
         </button>
+
+        {extractError ? <p className="error-text">{extractError}</p> : null}
+
+        {extracted ? (
+          <>
+            <dl className="job-preview">
+              <dt>Title</dt>
+              <dd>{extracted.title}</dd>
+              <dt>Company</dt>
+              <dd>{extracted.company_name}</dd>
+              {extracted.location ? (
+                <>
+                  <dt>Location</dt>
+                  <dd>{extracted.location}</dd>
+                </>
+              ) : null}
+              <dt>Source</dt>
+              <dd>{extracted.source_platform}</dd>
+              <dt>Description</dt>
+              <dd className="desc-snippet">{extracted.description}</dd>
+            </dl>
+            <button className="primary-btn action-btn" disabled={saveLoading} onClick={handleSave} type="button">
+              {saveLoading ? "Saving..." : "Save to HireReach"}
+            </button>
+            {saveMessage ? (
+              <p className={saveMessage.includes("saved") ? "success-text" : "error-text"}>
+                {saveMessage}
+              </p>
+            ) : null}
+          </>
+        ) : null}
+
+        <div className="links-row links-row-bottom">
+          <a href={`${DASHBOARD_URL}/app/jobs`} rel="noreferrer" target="_blank">
+            View saved jobs
+          </a>
+          <button className="ghost-btn" onClick={handleLogout} type="button">
+            Log out
+          </button>
+        </div>
       </div>
     </div>
   )
