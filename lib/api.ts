@@ -1,0 +1,144 @@
+import { API_BASE_URL } from "~lib/config"
+import type { ApiEnvelope, JobIntakePayload } from "~lib/types"
+import {
+  clearSessionTokens,
+  getAccessToken,
+  getRefreshToken,
+  setSessionTokens
+} from "~lib/storage-session"
+
+async function parseResponseOrThrow(response: Response): Promise<ApiEnvelope<unknown>> {
+  let payload: ApiEnvelope<unknown> | null = null
+  try {
+    payload = (await response.json()) as ApiEnvelope<unknown>
+  } catch {
+    payload = null
+  }
+
+  if (!response.ok || payload?.is_error) {
+    const message =
+      (typeof payload?.message === "string" && payload.message) ||
+      (Array.isArray(payload?.message) && payload.message.join(", ")) ||
+      `Request failed with status ${response.status}`
+    const error = new Error(message)
+    ;(error as Error & { status?: number; payload?: unknown }).status = response.status
+    ;(error as Error & { payload?: unknown }).payload = payload
+    throw error
+  }
+
+  return payload ?? { data: undefined }
+}
+
+let refreshPromise: Promise<string> | null = null
+
+async function refreshAccessToken(): Promise<string> {
+  if (refreshPromise) return refreshPromise
+
+  const refreshToken = await getRefreshToken()
+  if (!refreshToken) {
+    throw new Error("Refresh token missing")
+  }
+
+  refreshPromise = fetch(`${API_BASE_URL}/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: refreshToken })
+  })
+    .then(parseResponseOrThrow)
+    .then((response) => {
+      const accessToken = response?.data?.accessToken as string | undefined
+      const nextRefresh = response?.data?.refreshToken as string | undefined
+      if (!accessToken || !nextRefresh) throw new Error("Invalid refresh response")
+      return setSessionTokens(accessToken, nextRefresh).then(() => accessToken)
+    })
+    .catch((e) => {
+      clearSessionTokens()
+      throw e
+    })
+    .finally(() => {
+      refreshPromise = null
+    })
+
+  return refreshPromise
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit & { auth?: boolean; retryOn401?: boolean } = {}
+): Promise<ApiEnvelope<T>> {
+  const { auth = false, retryOn401 = true, headers, ...rest } = options
+  const reqHeaders = new Headers(headers || {})
+
+  const isFormData = rest.body instanceof FormData
+  if (!isFormData && !reqHeaders.has("Content-Type")) {
+    reqHeaders.set("Content-Type", "application/json")
+  }
+
+  if (auth) {
+    const accessToken = await getAccessToken()
+    if (accessToken) reqHeaders.set("Authorization", `Bearer ${accessToken}`)
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...rest,
+    headers: reqHeaders
+  })
+
+  if (auth && response.status === 401 && retryOn401) {
+    await refreshAccessToken()
+    const retriedHeaders = new Headers(headers || {})
+    if (!isFormData && !retriedHeaders.has("Content-Type")) {
+      retriedHeaders.set("Content-Type", "application/json")
+    }
+    const accessToken = await getAccessToken()
+    if (accessToken) retriedHeaders.set("Authorization", `Bearer ${accessToken}`)
+
+    const retried = await fetch(`${API_BASE_URL}${path}`, {
+      ...rest,
+      headers: retriedHeaders
+    })
+    return parseResponseOrThrow(retried) as Promise<ApiEnvelope<T>>
+  }
+
+  return parseResponseOrThrow(response) as Promise<ApiEnvelope<T>>
+}
+
+export type LoginResult = {
+  user: unknown
+  accessToken: string
+  refreshToken: string
+}
+
+export async function loginRequest(email: string, password: string) {
+  return apiRequest<LoginResult>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password })
+  })
+}
+
+export async function getMeRequest() {
+  return apiRequest<unknown>("/auth/me", { method: "GET", auth: true })
+}
+
+export async function logoutRequest() {
+  const refresh_token = await getRefreshToken()
+  if (!refresh_token) return
+  try {
+    await apiRequest("/auth/logout", {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify({ refresh_token }),
+      retryOn401: false
+    })
+  } catch {
+    // ignore
+  }
+}
+
+export async function intakeJobRequest(payload: JobIntakePayload) {
+  return apiRequest<unknown>("/jobs/intake", {
+    method: "POST",
+    auth: true,
+    body: JSON.stringify(payload)
+  })
+}
