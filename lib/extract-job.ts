@@ -15,6 +15,24 @@ function pickText(root: ParentNode, selectors: string[]): string {
   return ""
 }
 
+function inferCompanyFromDocumentTitle(title: string): string {
+  const raw = clean(title)
+  if (!raw) return ""
+
+  const patterns = [
+    /\bat\s+(.+?)(?:\s*\||\s*-\s*Glassdoor|$)/i,
+    /^(.+?)\s*-\s*.+?\s+Job\b/i
+  ]
+
+  for (const pattern of patterns) {
+    const match = raw.match(pattern)
+    const company = clean(match?.[1] || "")
+    if (company.length > 1 && !/glassdoor/i.test(company)) return company
+  }
+
+  return ""
+}
+
 /** LinkedIn skill chips / match UI (selectors change often; best-effort). */
 function extractLinkedInSkillChips(root: ParentNode): string[] {
   const seen = new Set<string>()
@@ -378,10 +396,42 @@ function extractGlassdoor(): Partial<JobIntakePayload> {
   const company = pickText(document, [
     '[data-test="employer-name"]',
     '[data-test="employerName"]',
+    '[data-test="company-name"]',
+    '[data-test="companyName"]',
+    '[data-testid="company-name"]',
+    '[data-testid="companyName"]',
     "div.employerName",
     ".employerName",
-    "a[data-test='employer-name']"
+    "a[data-test='employer-name']",
+    "a[href*='/Overview/']",
+    "a[href*='Working-at-']",
+    "[class*='EmployerProfile'] a",
+    "[class*='companyName']",
+    "[class*='employerName']"
   ])
+
+  const titleEl = document.querySelector(
+    '[data-test="job-title"], h1[data-test="job-title"], [data-test="jobTitle"], h1'
+  )
+
+  // Glassdoor frequently places company in text directly above the job title.
+  let companyFromNearbyTitle = ""
+  if (titleEl) {
+    let prev: Element | null = titleEl.previousElementSibling
+    while (prev) {
+      const text = clean(prev.textContent || "")
+      if (
+        text.length > 1 &&
+        text.length < 120 &&
+        text !== title &&
+        !/\b(job|easy apply|ratings?)\b/i.test(text)
+      ) {
+        companyFromNearbyTitle = text
+        break
+      }
+      prev = prev.previousElementSibling
+    }
+  }
 
   const location = pickText(document, [
     '[data-test="location"]',
@@ -393,7 +443,14 @@ function extractGlassdoor(): Partial<JobIntakePayload> {
   )
   const description = clean(descEl?.textContent || "")
 
-  const merged = { title, company_name: company, location, description }
+  const companyFromTitle = inferCompanyFromDocumentTitle(document.title)
+
+  const merged = {
+    title,
+    company_name: company || companyFromNearbyTitle || companyFromTitle,
+    location,
+    description
+  }
   if (fromLd) {
     if (!merged.title && fromLd.title) merged.title = fromLd.title
     if ((!merged.company_name || merged.company_name.length < 2) && fromLd.company_name) {
