@@ -109,6 +109,34 @@ input {
   background: rgba(255, 255, 255, 0.84);
 }
 
+.password-wrap {
+  position: relative;
+}
+
+.password-wrap input {
+  width: 100%;
+  padding-right: 62px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--ink-700);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.password-toggle-btn:hover {
+  background: #ffffff;
+}
+
 input:focus {
   outline: 2px solid rgba(20, 143, 182, 0.23);
   border-color: rgba(20, 143, 182, 0.44);

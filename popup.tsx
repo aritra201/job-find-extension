@@ -4,6 +4,12 @@ import { getMeRequest, intakeJobRequest, loginRequest, logoutRequest } from "~li
 import { DASHBOARD_URL } from "~lib/config"
 import { EXTRACT_MESSAGE_TYPE, type ExtractResult } from "~lib/extract-job"
 import {
+  SESSION_BRIDGE_CLEAR,
+  SESSION_BRIDGE_GET,
+  SESSION_BRIDGE_SET,
+  getDashboardOrigin
+} from "~lib/session-bridge"
+import {
   clearSavedFingerprints,
   fingerprintKeys,
   getSavedJobIdForKeys,
@@ -18,6 +24,13 @@ type MeUser = {
   email?: string
   first_name?: string
   last_name?: string
+}
+
+type SessionBridgeResponse = {
+  ok: boolean
+  error?: string
+  accessToken?: string
+  refreshToken?: string
 }
 
 async function requestExtractFromActiveTab(): Promise<ExtractResult> {
@@ -52,6 +65,7 @@ function IndexPopup() {
   const [authBusy, setAuthBusy] = useState(true)
   const [loginError, setLoginError] = useState("")
   const [loginLoading, setLoginLoading] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
 
   const [extracted, setExtracted] = useState<JobIntakePayload | null>(null)
   const [extractError, setExtractError] = useState("")
@@ -62,13 +76,88 @@ function IndexPopup() {
   /** Known saved in this browser (storage) or after a successful intake in this session. */
   const [alreadySaved, setAlreadySaved] = useState(false)
 
+  async function getDashboardTabs() {
+    const origin = getDashboardOrigin()
+    if (!origin) return []
+    const pattern = `${origin}/*`
+    return chrome.tabs.query({ url: [pattern] })
+  }
+
+  async function sendSessionBridgeMessageToTab(
+    tabId: number,
+    message: { type: string; accessToken?: string; refreshToken?: string }
+  ): Promise<SessionBridgeResponse | null> {
+    return new Promise((resolve) => {
+      chrome.tabs.sendMessage(tabId, message, (response) => {
+        if (chrome.runtime.lastError) {
+          resolve(null)
+          return
+        }
+        resolve((response || null) as SessionBridgeResponse | null)
+      })
+    })
+  }
+
+  async function pullSessionFromFrontendTabs(): Promise<boolean> {
+    const tabs = await getDashboardTabs()
+    for (const tab of tabs) {
+      if (!tab.id) continue
+      const response = await sendSessionBridgeMessageToTab(tab.id, {
+        type: SESSION_BRIDGE_GET
+      })
+      if (
+        response?.ok &&
+        response.accessToken &&
+        response.refreshToken
+      ) {
+        await setSessionTokens(response.accessToken, response.refreshToken)
+        return true
+      }
+    }
+    return false
+  }
+
+  async function pushSessionToFrontendTabs(accessToken: string, refreshToken: string) {
+    const tabs = await getDashboardTabs()
+    await Promise.all(
+      tabs
+        .filter((tab) => Boolean(tab.id))
+        .map((tab) =>
+          sendSessionBridgeMessageToTab(tab.id!, {
+            type: SESSION_BRIDGE_SET,
+            accessToken,
+            refreshToken
+          })
+        )
+    )
+  }
+
+  async function clearSessionInFrontendTabs() {
+    const tabs = await getDashboardTabs()
+    await Promise.all(
+      tabs
+        .filter((tab) => Boolean(tab.id))
+        .map((tab) =>
+          sendSessionBridgeMessageToTab(tab.id!, {
+            type: SESSION_BRIDGE_CLEAR
+          })
+        )
+    )
+  }
+
   const bootstrap = useCallback(async () => {
     setAuthBusy(true)
     try {
+      const hasLocalSession = await hasSessionTokens()
+      if (!hasLocalSession) {
+        await pullSessionFromFrontendTabs()
+      }
+
       if (!(await hasSessionTokens())) {
         setUser(null)
         return
       }
+
       const res = await getMeRequest()
       setUser((res.data as MeUser) || null)
     } catch {
@@ -94,8 +183,10 @@ function IndexPopup() {
       const u = res?.data?.user as MeUser | undefined
       if (!accessToken || !refreshToken) throw new Error("Missing auth token response")
       await setSessionTokens(accessToken, refreshToken)
+      await pushSessionToFrontendTabs(accessToken, refreshToken)
       setUser(u || null)
       setPassword("")
+      setShowPassword(false)
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : "Login failed")
     } finally {
@@ -106,6 +197,7 @@ function IndexPopup() {
   async function handleLogout() {
     await logoutRequest()
     await clearSessionTokens()
+    await clearSessionInFrontendTabs()
     await clearSavedFingerprints()
     setUser(null)
     setExtracted(null)
@@ -217,14 +309,23 @@ function IndexPopup() {
             </label>
             <label>
               Password
-              <input
-                autoComplete="current-password"
-                name="password"
-                onChange={(ev) => setPassword(ev.target.value)}
-                required
-                type="password"
-                value={password}
-              />
+              <div className="password-wrap">
+                <input
+                  autoComplete="current-password"
+                  name="password"
+                  onChange={(ev) => setPassword(ev.target.value)}
+                  required
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                />
+                <button
+                  className="password-toggle-btn"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  type="button"
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
             </label>
             {loginError ? <p className="error-text">{loginError}</p> : null}
             <button className="primary-btn action-btn" disabled={loginLoading} type="submit">

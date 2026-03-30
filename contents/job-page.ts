@@ -1,6 +1,15 @@
 import type { PlasmoCSConfig } from "plasmo"
 
 import { EXTRACT_MESSAGE_TYPE, extractJobFromPage } from "~lib/extract-job"
+import {
+  ACCESS_TOKEN_KEY,
+  REFRESH_TOKEN_KEY,
+  SESSION_BRIDGE_CLEAR,
+  SESSION_BRIDGE_GET,
+  SESSION_BRIDGE_SET,
+  getDashboardOrigin,
+  type SessionBridgeMessage
+} from "~lib/session-bridge"
 
 /**
  * Match ALL http/https pages so the listener is always present regardless of URL path depth.
@@ -12,18 +21,93 @@ export const config: PlasmoCSConfig = {
   run_at: "document_idle"
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type !== EXTRACT_MESSAGE_TYPE) return undefined
-  try {
-    const result = extractJobFromPage()
-    sendResponse(result)
-  } catch (e) {
-    sendResponse({
-      ok: false,
-      error: e instanceof Error ? e.message : "Extraction failed"
-    })
+function isDashboardPage(): boolean {
+  const origin = getDashboardOrigin()
+  return Boolean(origin && window.location.origin === origin)
+}
+
+function readLocalSessionTokens() {
+  return {
+    accessToken: window.localStorage.getItem(ACCESS_TOKEN_KEY) || "",
+    refreshToken: window.localStorage.getItem(REFRESH_TOKEN_KEY) || ""
   }
-  return true
+}
+
+async function syncDashboardSessionToExtensionStorage() {
+  if (!isDashboardPage()) return
+  const { accessToken, refreshToken } = readLocalSessionTokens()
+
+  if (accessToken && refreshToken) {
+    await chrome.storage.local.set({
+      [ACCESS_TOKEN_KEY]: accessToken,
+      [REFRESH_TOKEN_KEY]: refreshToken
+    })
+    return
+  }
+
+  await chrome.storage.local.remove([ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY])
+}
+
+if (isDashboardPage()) {
+  void syncDashboardSessionToExtensionStorage()
+  setInterval(() => {
+    void syncDashboardSessionToExtensionStorage()
+  }, 1500)
+}
+
+chrome.runtime.onMessage.addListener((message: SessionBridgeMessage | { type?: string }, _sender, sendResponse) => {
+  if (message?.type === EXTRACT_MESSAGE_TYPE) {
+    try {
+      const result = extractJobFromPage()
+      sendResponse(result)
+    } catch (e) {
+      sendResponse({
+        ok: false,
+        error: e instanceof Error ? e.message : "Extraction failed"
+      })
+    }
+    return true
+  }
+
+  if (message?.type === SESSION_BRIDGE_GET) {
+    if (!isDashboardPage()) {
+      sendResponse({ ok: false, error: "Not on dashboard origin" })
+      return true
+    }
+    const { accessToken, refreshToken } = readLocalSessionTokens()
+    sendResponse({ ok: true, accessToken, refreshToken })
+    return true
+  }
+
+  if (message?.type === SESSION_BRIDGE_SET) {
+    if (!isDashboardPage()) {
+      sendResponse({ ok: false, error: "Not on dashboard origin" })
+      return true
+    }
+    window.localStorage.setItem(ACCESS_TOKEN_KEY, message.accessToken)
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, message.refreshToken)
+    sendResponse({ ok: true })
+    window.setTimeout(() => {
+      window.location.reload()
+    }, 30)
+    return true
+  }
+
+  if (message?.type === SESSION_BRIDGE_CLEAR) {
+    if (!isDashboardPage()) {
+      sendResponse({ ok: false, error: "Not on dashboard origin" })
+      return true
+    }
+    window.localStorage.removeItem(ACCESS_TOKEN_KEY)
+    window.localStorage.removeItem(REFRESH_TOKEN_KEY)
+    sendResponse({ ok: true })
+    window.setTimeout(() => {
+      window.location.reload()
+    }, 30)
+    return true
+  }
+
+  return undefined
 })
 
 export {}
