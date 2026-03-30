@@ -135,8 +135,13 @@ export async function logoutRequest() {
   }
 }
 
+export type JobIntakeResponseData = {
+  id: number
+  already_existed?: boolean
+}
+
 export async function intakeJobRequest(payload: JobIntakePayload) {
-  return apiRequest<unknown>("/jobs/intake", {
+  return apiRequest<JobIntakeResponseData>("/jobs/intake", {
     method: "POST",
     auth: true,
     body: JSON.stringify(payload)

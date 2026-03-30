@@ -3,6 +3,12 @@ import { useCallback, useEffect, useState } from "react"
 import { getMeRequest, intakeJobRequest, loginRequest, logoutRequest } from "~lib/api"
 import { DASHBOARD_URL } from "~lib/config"
 import { EXTRACT_MESSAGE_TYPE, type ExtractResult } from "~lib/extract-job"
+import {
+  clearSavedFingerprints,
+  fingerprintKeys,
+  getSavedJobIdForKeys,
+  markKeysAsSaved
+} from "~lib/job-saved-storage"
 import { clearSessionTokens, hasSessionTokens, setSessionTokens } from "~lib/storage-session"
 import type { JobIntakePayload } from "~lib/types"
 
@@ -53,6 +59,8 @@ function IndexPopup() {
 
   const [saveMessage, setSaveMessage] = useState("")
   const [saveLoading, setSaveLoading] = useState(false)
+  /** Known saved in this browser (storage) or after a successful intake in this session. */
+  const [alreadySaved, setAlreadySaved] = useState(false)
 
   const bootstrap = useCallback(async () => {
     setAuthBusy(true)
@@ -98,9 +106,11 @@ function IndexPopup() {
   async function handleLogout() {
     await logoutRequest()
     await clearSessionTokens()
+    await clearSavedFingerprints()
     setUser(null)
     setExtracted(null)
     setSaveMessage("")
+    setAlreadySaved(false)
   }
 
   async function handleExtract() {
@@ -108,6 +118,7 @@ function IndexPopup() {
     setExtractError("")
     setSaveMessage("")
     setExtracted(null)
+    setAlreadySaved(false)
     try {
       const result = await requestExtractFromActiveTab()
       if (!result.ok) {
@@ -120,13 +131,51 @@ function IndexPopup() {
     }
   }
 
+  useEffect(() => {
+    if (!extracted) {
+      setAlreadySaved(false)
+      return
+    }
+    let cancelled = false
+    const keys = fingerprintKeys(extracted)
+    void getSavedJobIdForKeys(keys).then((id) => {
+      if (!cancelled && id != null) {
+        setAlreadySaved(true)
+        setSaveMessage(
+          "This job is already in your HireReach dashboard. Open Jobs to view it."
+        )
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [extracted])
+
   async function handleSave() {
     if (!extracted) return
+    if (alreadySaved) {
+      setSaveMessage(
+        "This job is already in your HireReach dashboard. Open Jobs to view it."
+      )
+      return
+    }
     setSaveLoading(true)
     setSaveMessage("")
     try {
-      await intakeJobRequest(extracted)
-      setSaveMessage("Job saved to your HireReach dashboard.")
+      const res = await intakeJobRequest(extracted)
+      const data = res.data
+      const jobId = typeof data?.id === "number" ? data.id : null
+      if (jobId != null) {
+        await markKeysAsSaved(fingerprintKeys(extracted), jobId)
+      }
+      setAlreadySaved(true)
+      if (data?.already_existed) {
+        setSaveMessage(
+          "This job is already in your HireReach dashboard. Open Jobs to view it."
+        )
+      } else {
+        setSaveMessage("Job saved to your HireReach dashboard.")
+      }
     } catch (err) {
       setSaveMessage(err instanceof Error ? err.message : "Save failed")
     } finally {
@@ -232,11 +281,23 @@ function IndexPopup() {
               <dt>Description</dt>
               <dd className="desc-snippet">{extracted.description}</dd>
             </dl>
-            <button className="primary-btn action-btn" disabled={saveLoading} onClick={handleSave} type="button">
-              {saveLoading ? "Saving..." : "Save to HireReach"}
+            <button
+              className="primary-btn action-btn"
+              disabled={saveLoading || alreadySaved}
+              onClick={handleSave}
+              type="button"
+            >
+              {saveLoading ? "Saving..." : alreadySaved ? "Already saved" : "Save to HireReach"}
             </button>
             {saveMessage ? (
-              <p className={saveMessage.includes("saved") ? "success-text" : "error-text"}>
+              <p
+                className={
+                  saveMessage.toLowerCase().includes("fail") ||
+                  saveMessage.toLowerCase().includes("error")
+                    ? "error-text"
+                    : "success-text"
+                }
+              >
                 {saveMessage}
               </p>
             ) : null}
