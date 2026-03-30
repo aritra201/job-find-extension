@@ -15,6 +15,31 @@ function pickText(root: ParentNode, selectors: string[]): string {
   return ""
 }
 
+/** LinkedIn skill chips / match UI (selectors change often; best-effort). */
+function extractLinkedInSkillChips(root: ParentNode): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  const add = (text: string) => {
+    const t = clean(text)
+    if (t.length < 2 || t.length > 150) return
+    const k = t.toLowerCase()
+    if (seen.has(k)) return
+    seen.add(k)
+    out.push(t)
+  }
+  const selectors = [
+    ".job-details-how-you-match__skills-item",
+    "a.job-details-how-you-match__skills-item",
+    ".job-details-skill-match-status-list button",
+    "[data-test-job-skills] li",
+    ".jobs-unified-top-card__job-insight li"
+  ]
+  for (const sel of selectors) {
+    root.querySelectorAll(sel).forEach((el) => add(el.textContent || ""))
+  }
+  return out.slice(0, 200)
+}
+
 function metaContent(name: string): string {
   const el = document.querySelector(`meta[name="${name}"], meta[property="${name}"]`)
   return clean(el?.getAttribute("content") || "")
@@ -98,11 +123,17 @@ function detectPlatform(host: string): JobSourcePlatform {
 function extractLinkedIn(): Partial<JobIntakePayload> {
   const fromLd = parseJsonLdJobPosting()
   if (fromLd?.title && fromLd.description && fromLd.description.length > 40) {
+    const dr =
+      document.querySelector(
+        ".jobs-search__job-details, .scaffold-layout__detail, [class*='jobs-details'], main"
+      ) || document
+    const skillChips = extractLinkedInSkillChips(dr as ParentNode)
     return {
       title: fromLd.title,
       company_name: fromLd.company_name || fromLd.title,
       location: fromLd.location,
-      description: fromLd.description
+      description: fromLd.description,
+      ...(skillChips.length ? { skills: skillChips } : {})
     }
   }
 
@@ -159,11 +190,14 @@ function extractLinkedIn(): Partial<JobIntakePayload> {
     description = clean(descEl?.textContent || "")
   }
 
+  const skillChips = extractLinkedInSkillChips(detailRoot as ParentNode)
+
   const merged: Partial<JobIntakePayload> = {
     title,
     company_name: company,
     location,
-    description
+    description,
+    ...(skillChips.length ? { skills: skillChips } : {})
   }
 
   if (fromLd) {
@@ -350,6 +384,13 @@ export function extractJobFromPage(): ExtractResult {
     source_platform: platform,
     source_url: url,
     description: description.slice(0, 500000),
+    ...(partial.skills?.length
+      ? {
+          skills: partial.skills
+            .slice(0, 200)
+            .map((s) => s.slice(0, 150))
+        }
+      : {}),
     extracted_metadata: {
       hostname: host,
       pathname: window.location.pathname,
