@@ -6,10 +6,17 @@ function clean(s: string | null | undefined): string {
   return (s || "").replace(WS, " ").trim()
 }
 
+function textFromEl(el: Element | null | undefined): string {
+  if (!el) return ""
+  // Prefer `innerText` to avoid capturing <script>/<style> contents.
+  const anyEl = el as unknown as { innerText?: string; textContent?: string | null }
+  return clean(anyEl.innerText ?? anyEl.textContent ?? "")
+}
+
 function pickText(root: ParentNode, selectors: string[]): string {
   for (const sel of selectors) {
     const el = root.querySelector(sel)
-    const t = clean(el?.textContent || "")
+    const t = textFromEl(el)
     if (t.length > 1) return t
   }
   return ""
@@ -21,6 +28,7 @@ function inferCompanyFromDocumentTitle(title: string): string {
 
   const patterns = [
     /\bat\s+(.+?)(?:\s*\||\s*-\s*Glassdoor|$)/i,
+    /\bat\s+(.+?)(?:\s*-\s*Wellfound|$)/i,
     /^(.+?)\s*-\s*.+?\s+Job\b/i
   ]
 
@@ -31,6 +39,65 @@ function inferCompanyFromDocumentTitle(title: string): string {
   }
 
   return ""
+}
+
+function isWellfoundBrand(s: string): boolean {
+  const t = clean(s).toLowerCase()
+  return !t || t === "wellfound" || t.includes("wellfound.com") || t.includes("wellfound")
+}
+
+function extractWellFound(): Partial<JobIntakePayload> {
+  const fromLd = parseJsonLdJobPosting()
+  if (fromLd?.title && fromLd.description && fromLd.description.length > 40) {
+    return {
+      title: fromLd.title,
+      company_name: fromLd.company_name || fromLd.title,
+      location: fromLd.location,
+      ...(fromLd.salary ? { salary: fromLd.salary } : {}),
+      ...(fromLd.employment_type ? { employment_type: fromLd.employment_type } : {}),
+      description: fromLd.description
+    }
+  }
+
+  const ogTitle = metaContent("og:title")
+
+  // Job page: title often includes "… at Company"
+  const rawTitle =
+    pickText(document, ["h1"]) || clean(document.title.replace(/\s*[-|].*$/, ""))
+  const title = clean(rawTitle.replace(/\s+at\s+.+$/i, ""))
+
+  // Company can appear in the h1 itself ("… at Fieldguide") or nearby links.
+  const companyFromH1 = clean((rawTitle.match(/\bat\s+(.+?)\s*$/i)?.[1] || ""))
+  const companyFromTitle = inferCompanyFromDocumentTitle(document.title) || inferCompanyFromDocumentTitle(ogTitle)
+  const companyFromLinks = pickText(document, [
+    'a[href^="/company/"]',
+    'a[href*="/company/"]',
+    '[data-testid*="company"]',
+    '[class*="company"] a',
+    '[class*="Company"] a'
+  ])
+
+  const companyCandidate = companyFromH1 || companyFromLinks || companyFromTitle
+  const company_name = isWellfoundBrand(companyCandidate)
+    ? // fallback: company pages often have the company name as the first h1
+      pickText(document, ["h1"]) || companyFromTitle || companyCandidate
+    : companyCandidate
+
+  const description =
+    pickText(document, [
+      '[data-testid*="jobDescription"]',
+      '[class*="jobDescription"]',
+      '[class*="job-description"]',
+      '[class*="description"]',
+      "article",
+      "main"
+    ]) || textFromEl(document.querySelector("main"))
+
+  return {
+    title: title || rawTitle,
+    company_name,
+    description
+  }
 }
 
 /** LinkedIn skill chips / match UI (selectors change often; best-effort). */
@@ -183,6 +250,7 @@ function detectPlatform(host: string): JobSourcePlatform {
   if (h.includes("indeed.")) return "indeed"
   if (h.includes("glassdoor.")) return "glassdoor"
   if (h.includes("naukri.com")) return "naukri"
+  if (h.includes("apna.co")) return "apna"
   // Wellfound (formerly AngelList)
   if (h.includes("wellfound.com") || h.includes("angel.co")) return "well_found"
   return "career_page"
@@ -229,7 +297,7 @@ function extractNaukri(): Partial<JobIntakePayload> {
     document.querySelector('[class*="dang-inner-html"]') ||
     document.querySelector("section") ||
     document.querySelector("main")
-  const description = clean(descEl?.textContent || "")
+  const description = textFromEl(descEl)
 
   const merged: Partial<JobIntakePayload> = {
     title,
@@ -492,7 +560,7 @@ function extractCareerPage(host: string): Partial<JobIntakePayload> {
       '[id*="description"]',
       "article",
       "main"
-    ]) || clean(document.querySelector("main")?.textContent || "")
+    ]) || textFromEl(document.querySelector("main"))
 
   const out = {
     title,
@@ -528,6 +596,7 @@ export function extractJobFromPage(): ExtractResult {
   else if (platform === "indeed") partial = extractIndeed()
   else if (platform === "glassdoor") partial = extractGlassdoor()
   else if (platform === "naukri") partial = extractNaukri()
+  else if (platform === "well_found") partial = extractWellFound()
   else partial = extractCareerPage(host)
 
   const title = clean(partial.title)
