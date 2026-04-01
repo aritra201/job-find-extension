@@ -318,3 +318,17 @@ input:focus {
   font-size: 0.76rem;
   margin-top: 2px;
 }
+
+.autofill-panel {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  display: grid;
+  gap: 6px;
+}
+
+.autofill-hint {
+  font-size: 0.82rem;
+  line-height: 1.35;
+  margin: 0;
+}

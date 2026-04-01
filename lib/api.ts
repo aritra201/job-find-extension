@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "~lib/config"
+import type { FormFieldPayload } from "~lib/form-autofill-messages"
 import type { ApiEnvelope, JobIntakePayload } from "~lib/types"
 import {
   clearSessionTokens,
@@ -176,5 +177,18 @@ export async function findContactInfoRequest(jobId: number) {
   return apiRequest<ContactDiscoverResponseData>(`/contacts/discover/${jobId}`, {
     method: "POST",
     auth: true
+  })
+}
+
+export type FormAutofillMapResponseData = {
+  fills: { field_key: string; value: string }[]
+}
+
+/** LLM maps form fields to the user's active parsed resume (server-side). */
+export async function formAutofillMapRequest(fields: FormFieldPayload[]) {
+  return apiRequest<FormAutofillMapResponseData>("/form-autofill/map", {
+    method: "POST",
+    auth: true,
+    body: JSON.stringify({ fields })
   })
 }

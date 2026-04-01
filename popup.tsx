@@ -6,8 +6,10 @@ import {
   loginRequest,
   logoutRequest,
   findContactInfoRequest,
+  formAutofillMapRequest,
   type DiscoveredContact
 } from "~lib/api"
+import { requestFormAutofillApply, requestFormAutofillScan } from "~lib/form-autofill-tab"
 import { DASHBOARD_URL } from "~lib/config"
 import { EXTRACT_MESSAGE_TYPE, type ExtractResult } from "~lib/extract-job"
 import {
@@ -88,6 +90,10 @@ function IndexPopup() {
   const [contacts, setContacts] = useState<DiscoveredContact[] | null>(null)
   const [contactLoading, setContactLoading] = useState(false)
   const [contactError, setContactError] = useState("")
+
+  const [autofillBusy, setAutofillBusy] = useState(false)
+  const [autofillMessage, setAutofillMessage] = useState("")
+  const [autofillError, setAutofillError] = useState("")
 
   async function getDashboardTabs() {
     const origin = getDashboardOrigin()
@@ -219,6 +225,42 @@ function IndexPopup() {
     setSavedJobId(null)
     setContacts(null)
     setContactError("")
+    setAutofillMessage("")
+    setAutofillError("")
+  }
+
+  async function handleAutofillFromResume() {
+    setAutofillBusy(true)
+    setAutofillError("")
+    setAutofillMessage("")
+    try {
+      const scan = await requestFormAutofillScan()
+      if (scan.ok === false) {
+        throw new Error(scan.error)
+      }
+      if (!scan.fields.length) {
+        throw new Error("No fillable fields on this page. Open an application form and try again.")
+      }
+      const mapRes = await formAutofillMapRequest(scan.fields)
+      const fills = mapRes.data?.fills ?? []
+      if (!fills.length) {
+        setAutofillMessage(
+          "No confident matches — ensure your active resume is parsed in the dashboard, then retry."
+        )
+        return
+      }
+      const applied = await requestFormAutofillApply(fills)
+      if (applied.ok === false) {
+        throw new Error(applied.error)
+      }
+      setAutofillMessage(
+        `Filled ${applied.applied} field(s). Review everything before you submit.`
+      )
+    } catch (err) {
+      setAutofillError(err instanceof Error ? err.message : "Autofill failed")
+    } finally {
+      setAutofillBusy(false)
+    }
   }
 
   async function handleFindContacts() {
@@ -511,6 +553,22 @@ function IndexPopup() {
             ) : null}
           </>
         ) : null}
+
+        <div className="autofill-panel">
+          <p className="muted autofill-hint">
+            On an application form: match your dashboard resume to visible fields and fill them on this tab (beta).
+          </p>
+          <button
+            className="ghost-btn action-btn"
+            disabled={autofillBusy}
+            onClick={handleAutofillFromResume}
+            type="button"
+          >
+            {autofillBusy ? "Working…" : "Autofill application from resume"}
+          </button>
+          {autofillError ? <p className="error-text">{autofillError}</p> : null}
+          {autofillMessage ? <p className="success-text">{autofillMessage}</p> : null}
+        </div>
 
         <div className="links-row links-row-bottom">
           <a href={`${DASHBOARD_URL}/app/jobs`} rel="noreferrer" target="_blank">

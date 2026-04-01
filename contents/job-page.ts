@@ -8,7 +8,8 @@ import {
   SESSION_BRIDGE_GET,
   SESSION_BRIDGE_SET,
   getDashboardOrigin,
-  type SessionBridgeMessage
+  type SessionBridgeMessage,
+  type SessionBridgeSetMessage
 } from "~lib/session-bridge"
 
 /**
@@ -84,8 +85,9 @@ chrome.runtime.onMessage.addListener((message: SessionBridgeMessage | { type?: s
       sendResponse({ ok: false, error: "Not on dashboard origin" })
       return true
     }
-    window.localStorage.setItem(ACCESS_TOKEN_KEY, message.accessToken)
-    window.localStorage.setItem(REFRESH_TOKEN_KEY, message.refreshToken)
+    const setMsg = message as SessionBridgeSetMessage
+    window.localStorage.setItem(ACCESS_TOKEN_KEY, setMsg.accessToken)
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, setMsg.refreshToken)
     sendResponse({ ok: true })
     window.setTimeout(() => {
       window.location.reload()
