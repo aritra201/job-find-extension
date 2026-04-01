@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react"
 
-import { getMeRequest, intakeJobRequest, loginRequest, logoutRequest } from "~lib/api"
+import {
+  getMeRequest,
+  intakeJobRequest,
+  loginRequest,
+  logoutRequest,
+  findContactInfoRequest,
+  type DiscoveredContact
+} from "~lib/api"
 import { DASHBOARD_URL } from "~lib/config"
 import { EXTRACT_MESSAGE_TYPE, type ExtractResult } from "~lib/extract-job"
 import {
@@ -75,6 +82,12 @@ function IndexPopup() {
   const [saveLoading, setSaveLoading] = useState(false)
   /** Known saved in this browser (storage) or after a successful intake in this session. */
   const [alreadySaved, setAlreadySaved] = useState(false)
+
+  /** Job id of the saved job — needed to call contact discovery. */
+  const [savedJobId, setSavedJobId] = useState<number | null>(null)
+  const [contacts, setContacts] = useState<DiscoveredContact[] | null>(null)
+  const [contactLoading, setContactLoading] = useState(false)
+  const [contactError, setContactError] = useState("")
 
   async function getDashboardTabs() {
     const origin = getDashboardOrigin()
@@ -203,6 +216,24 @@ function IndexPopup() {
     setExtracted(null)
     setSaveMessage("")
     setAlreadySaved(false)
+    setSavedJobId(null)
+    setContacts(null)
+    setContactError("")
+  }
+
+  async function handleFindContacts() {
+    if (!savedJobId) return
+    setContactLoading(true)
+    setContactError("")
+    setContacts(null)
+    try {
+      const res = await findContactInfoRequest(savedJobId)
+      setContacts(res.data?.contacts ?? [])
+    } catch (err) {
+      setContactError(err instanceof Error ? err.message : "Could not find contacts")
+    } finally {
+      setContactLoading(false)
+    }
   }
 
   async function handleExtract() {
@@ -226,6 +257,9 @@ function IndexPopup() {
   useEffect(() => {
     if (!extracted) {
       setAlreadySaved(false)
+      setSavedJobId(null)
+      setContacts(null)
+      setContactError("")
       return
     }
     let cancelled = false
@@ -233,6 +267,7 @@ function IndexPopup() {
     void getSavedJobIdForKeys(keys).then((id) => {
       if (!cancelled && id != null) {
         setAlreadySaved(true)
+        setSavedJobId(id)
         setSaveMessage(
           "This job is already in your HireReach dashboard. Open Jobs to view it."
         )
@@ -259,6 +294,7 @@ function IndexPopup() {
       const jobId = typeof data?.id === "number" ? data.id : null
       if (jobId != null) {
         await markKeysAsSaved(fingerprintKeys(extracted), jobId)
+        setSavedJobId(jobId)
       }
       setAlreadySaved(true)
       if (data?.already_existed) {
@@ -401,6 +437,77 @@ function IndexPopup() {
               >
                 {saveMessage}
               </p>
+            ) : null}
+
+            {savedJobId ? (
+              <>
+                <button
+                  className="ghost-btn action-btn"
+                  disabled={contactLoading}
+                  onClick={handleFindContacts}
+                  type="button"
+                >
+                  {contactLoading
+                    ? "Searching contacts..."
+                    : contacts !== null
+                      ? "Refresh contact info"
+                      : "Find contact info"}
+                </button>
+
+                {contactError ? <p className="error-text">{contactError}</p> : null}
+
+                {contacts !== null ? (
+                  contacts.length === 0 ? (
+                    <p className="muted contact-empty">
+                      No contact information found in this job posting.
+                    </p>
+                  ) : (
+                    <ul className="contact-list">
+                      {contacts.map((c) => (
+                        <li key={c.id} className="contact-card">
+                          <div className="contact-card-name">
+                            {c.name ?? <span className="muted">Unknown name</span>}
+                            {c.role ? <span className="contact-role">{c.role}</span> : null}
+                          </div>
+                          {c.email ? (
+                            <a
+                              className="contact-link"
+                              href={`mailto:${c.email}`}
+                              rel="noreferrer"
+                              target="_blank"
+                            >
+                              ✉ {c.email}
+                            </a>
+                          ) : null}
+                          {c.phone ? (
+                            <a
+                              className="contact-link"
+                              href={`tel:${c.phone}`}
+                              rel="noreferrer"
+                              target="_blank"
+                            >
+                              📞 {c.phone}
+                            </a>
+                          ) : null}
+                          {c.linkedin_url ? (
+                            <a
+                              className="contact-link"
+                              href={c.linkedin_url}
+                              rel="noreferrer"
+                              target="_blank"
+                            >
+                              in LinkedIn
+                            </a>
+                          ) : null}
+                          {c.source_hint ? (
+                            <p className="muted contact-hint">{c.source_hint}</p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                ) : null}
+              </>
             ) : null}
           </>
         ) : null}

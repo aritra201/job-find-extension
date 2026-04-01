@@ -154,3 +154,27 @@ export async function intakeJobRequest(payload: JobIntakePayload) {
     body: JSON.stringify(payload)
   })
 }
+
+export type DiscoveredContact = {
+  id: number
+  name: string | null
+  role: string | null
+  email: string | null
+  phone: string | null
+  linkedin_url: string | null
+  confidence: number
+  source_hint: string | null
+}
+
+export type ContactDiscoverResponseData = {
+  job_id: number
+  contacts: DiscoveredContact[]
+  from_cache: boolean
+}
+
+export async function findContactInfoRequest(jobId: number) {
+  return apiRequest<ContactDiscoverResponseData>(`/contacts/discover/${jobId}`, {
+    method: "POST",
+    auth: true
+  })
+}

@@ -258,3 +258,63 @@ input:focus {
 .links-row a:hover {
   background: rgba(255, 255, 255, 0.78);
 }
+
+/* ── Contact discovery ── */
+
+.contact-empty {
+  font-size: 0.82rem;
+}
+
+.contact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.contact-card {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface-strong);
+  border: 1px solid var(--line-soft);
+  display: grid;
+  gap: 4px;
+  font-size: 0.83rem;
+}
+
+.contact-card-name {
+  font-weight: 700;
+  color: var(--ink-950);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.contact-role {
+  font-weight: 500;
+  font-size: 0.76rem;
+  color: var(--ink-500);
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--line-soft);
+  border-radius: 20px;
+  padding: 2px 7px;
+}
+
+.contact-link {
+  color: #0e75a0;
+  font-weight: 600;
+  font-size: 0.8rem;
+  text-decoration: none;
+  display: inline-block;
+}
+
+.contact-link:hover {
+  text-decoration: underline;
+}
+
+.contact-hint {
+  font-size: 0.76rem;
+  margin-top: 2px;
+}
