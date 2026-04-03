@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Syne:wght@500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap");
 
 :root {
   --ink-950: #04111f;
@@ -15,8 +15,8 @@
   --primary-deep: #10779a;
   --danger: #ac3232;
   --success: #0f8869;
-  --sans: "Manrope", "Segoe UI", sans-serif;
-  --heading: "Syne", "Segoe UI", sans-serif;
+  --sans: "Poppins", "Segoe UI", sans-serif;
+  --heading: "Poppins", "Segoe UI", sans-serif;
 }
 
 * {

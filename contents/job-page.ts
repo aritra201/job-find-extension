@@ -1,5 +1,6 @@
 import type { PlasmoCSConfig } from "plasmo"
 
+import { retryJobStructureRequest } from "~lib/api"
 import { EXTRACT_MESSAGE_TYPE, extractJobFromPage } from "~lib/extract-job"
 import {
   ACCESS_TOKEN_KEY,
@@ -20,6 +21,17 @@ import {
 export const config: PlasmoCSConfig = {
   matches: ["http://*/*", "https://*/*"],
   run_at: "document_idle"
+}
+
+/**
+ * Sent from the popup (or other extension pages) via `tabs.sendMessage` while this
+ * content script is injected on the active tab — same effect as dashboard manual process.
+ */
+export const RETRY_JOB_STRUCTURE_MESSAGE_TYPE = "HIREREACH_RETRY_JOB_STRUCTURE" as const
+
+type RetryStructureMessage = {
+  type: typeof RETRY_JOB_STRUCTURE_MESSAGE_TYPE
+  jobId: number
 }
 
 function isDashboardPage(): boolean {
@@ -56,7 +68,34 @@ if (isDashboardPage()) {
   }, 1500)
 }
 
-chrome.runtime.onMessage.addListener((message: SessionBridgeMessage | { type?: string }, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener(
+  (
+    message: SessionBridgeMessage | { type?: string } | RetryStructureMessage,
+    _sender,
+    sendResponse
+  ) => {
+  if (message?.type === RETRY_JOB_STRUCTURE_MESSAGE_TYPE) {
+    const jobId =
+      typeof (message as RetryStructureMessage).jobId === "number"
+        ? (message as RetryStructureMessage).jobId
+        : null
+    if (jobId == null) {
+      sendResponse({ ok: false as const, error: "jobId (number) is required" })
+      return true
+    }
+    void retryJobStructureRequest(jobId)
+      .then(() => {
+        sendResponse({ ok: true as const })
+      })
+      .catch((e: unknown) => {
+        sendResponse({
+          ok: false as const,
+          error: e instanceof Error ? e.message : String(e)
+        })
+      })
+    return true
+  }
+
   if (message?.type === EXTRACT_MESSAGE_TYPE) {
     try {
       const result = extractJobFromPage()
@@ -110,6 +149,7 @@ chrome.runtime.onMessage.addListener((message: SessionBridgeMessage | { type?: s
   }
 
   return undefined
-})
+}
+)
 
 export {}

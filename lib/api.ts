@@ -156,6 +156,14 @@ export async function intakeJobRequest(payload: JobIntakePayload) {
   })
 }
 
+/** Re-queue AI structuring for a failed job (same as dashboard “Manual process”). */
+export async function retryJobStructureRequest(jobId: number) {
+  return apiRequest<{ id: number; status?: string }>(`/jobs/${jobId}/retry-structure`, {
+    method: "POST",
+    auth: true
+  })
+}
+
 export type DiscoveredContact = {
   id: number
   name: string | null
