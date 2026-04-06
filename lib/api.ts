@@ -1,6 +1,6 @@
 import { API_BASE_URL } from "~lib/config"
 import type { FormFieldPayload } from "~lib/form-autofill-messages"
-import type { ApiEnvelope, JobIntakePayload } from "~lib/types"
+import type { ApiEnvelope, JobIntakePayload, ScrapingSearchPayload } from "~lib/types"
 import {
   clearSessionTokens,
   getAccessToken,
@@ -198,5 +198,24 @@ export async function formAutofillMapRequest(fields: FormFieldPayload[]) {
     method: "POST",
     auth: true,
     body: JSON.stringify({ fields })
+  })
+}
+
+export type ScrapeRunResponseData = {
+  id: number
+  status: string
+  run_name: string | null
+  jobs_found: number
+  jobs_saved: number
+  duplicate_count: number
+  failed_count: number
+}
+
+/** Start an auto job-scraping run from the extension. */
+export async function startScrapingSearchRequest(payload: ScrapingSearchPayload) {
+  return apiRequest<ScrapeRunResponseData>("/job-scraping/search", {
+    method: "POST",
+    auth: true,
+    body: JSON.stringify(payload)
   })
 }

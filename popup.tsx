@@ -7,6 +7,7 @@ import {
   logoutRequest,
   findContactInfoRequest,
   formAutofillMapRequest,
+  startScrapingSearchRequest,
   type DiscoveredContact
 } from "~lib/api"
 import { requestFormAutofillApply, requestFormAutofillScan } from "~lib/form-autofill-tab"
@@ -94,6 +95,20 @@ function IndexPopup() {
   const [autofillBusy, setAutofillBusy] = useState(false)
   const [autofillMessage, setAutofillMessage] = useState("")
   const [autofillError, setAutofillError] = useState("")
+
+  // ── Find Jobs (server-side scraping) ─────────────────────────────────────────
+  type FindPlatform = "linkedin" | "indeed" | "naukri"
+  const [findPlatform, setFindPlatform] = useState<FindPlatform>("linkedin")
+  const [findRole, setFindRole] = useState("")
+  const [findLocation, setFindLocation] = useState("")
+  const [findExpMin, setFindExpMin] = useState("")
+  const [findExpMax, setFindExpMax] = useState("")
+  const [findWorkMode, setFindWorkMode] = useState("any")
+  const [findDatePosted, setFindDatePosted] = useState("any")
+  const [findMaxJobs, setFindMaxJobs] = useState("15")
+  const [findLoading, setFindLoading] = useState(false)
+  const [findMessage, setFindMessage] = useState("")
+  const [findError, setFindError] = useState("")
 
   async function getDashboardTabs() {
     const origin = getDashboardOrigin()
@@ -227,6 +242,36 @@ function IndexPopup() {
     setContactError("")
     setAutofillMessage("")
     setAutofillError("")
+    setFindMessage("")
+    setFindError("")
+  }
+
+  async function handleFindJobs(e: React.FormEvent) {
+    e.preventDefault()
+    if (!findRole.trim()) return
+    setFindLoading(true)
+    setFindMessage("")
+    setFindError("")
+    try {
+      const res = await startScrapingSearchRequest({
+        role: findRole.trim(),
+        location: findLocation.trim() || undefined,
+        experience_min_years: findExpMin !== "" ? parseInt(findExpMin, 10) : undefined,
+        experience_max_years: findExpMax !== "" ? parseInt(findExpMax, 10) : undefined,
+        work_mode: findWorkMode !== "any" ? findWorkMode : undefined,
+        date_posted: findDatePosted !== "any" ? findDatePosted : undefined,
+        sources: [findPlatform],
+        result_limit: Math.min(50, Math.max(1, parseInt(findMaxJobs, 10) || 15)),
+        run_name: `${findRole.trim()} — ${findPlatform}`
+      })
+      setFindMessage(
+        `Search queued (run #${res.data?.id ?? "?"}). Jobs will appear in your dashboard in a few minutes.`
+      )
+    } catch (err) {
+      setFindError(err instanceof Error ? err.message : "Search failed")
+    } finally {
+      setFindLoading(false)
+    }
   }
 
   async function handleAutofillFromResume() {
@@ -553,6 +598,118 @@ function IndexPopup() {
             ) : null}
           </>
         ) : null}
+
+        <div className="autofill-panel find-jobs-panel">
+          <p className="muted autofill-hint"><strong>Find &amp; Save Jobs</strong> — the backend searches the platform and saves matches to your dashboard.</p>
+          <form className="scraping-form" onSubmit={handleFindJobs}>
+            <div className="find-platform-row">
+              {(["linkedin", "indeed", "naukri"] as const).map((p) => (
+                <button
+                  className={`platform-chip${findPlatform === p ? " active" : ""}`}
+                  disabled={findLoading}
+                  key={p}
+                  onClick={() => setFindPlatform(p)}
+                  type="button"
+                >
+                  {p === "linkedin" ? "LinkedIn" : p === "indeed" ? "Indeed" : "Naukri"}
+                </button>
+              ))}
+            </div>
+            <input
+              className="scraping-input"
+              disabled={findLoading}
+              onChange={(ev) => setFindRole(ev.target.value)}
+              placeholder="Role  (e.g. Node.js Backend Developer)"
+              required
+              type="text"
+              value={findRole}
+            />
+            <input
+              className="scraping-input"
+              disabled={findLoading}
+              onChange={(ev) => setFindLocation(ev.target.value)}
+              placeholder="Location  (e.g. Bangalore)"
+              type="text"
+              value={findLocation}
+            />
+            <div className="find-exp-row">
+              <input
+                className="scraping-input"
+                disabled={findLoading}
+                inputMode="numeric"
+                min={0} max={20}
+                onChange={(ev) => setFindExpMin(ev.target.value)}
+                placeholder="Min yrs"
+                type="number"
+                value={findExpMin}
+              />
+              <span className="muted">–</span>
+              <input
+                className="scraping-input"
+                disabled={findLoading}
+                inputMode="numeric"
+                min={0} max={20}
+                onChange={(ev) => setFindExpMax(ev.target.value)}
+                placeholder="Max yrs"
+                type="number"
+                value={findExpMax}
+              />
+            </div>
+            <div className="find-row">
+              <label className="find-label" htmlFor="find-mode">Work mode</label>
+              <select
+                className="scraping-input"
+                disabled={findLoading}
+                id="find-mode"
+                onChange={(ev) => setFindWorkMode(ev.target.value)}
+                value={findWorkMode}
+              >
+                <option value="any">Any</option>
+                <option value="remote">Remote</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="onsite">On-site</option>
+              </select>
+            </div>
+            <div className="find-row">
+              <label className="find-label" htmlFor="find-date">Date posted</label>
+              <select
+                className="scraping-input"
+                disabled={findLoading}
+                id="find-date"
+                onChange={(ev) => setFindDatePosted(ev.target.value)}
+                value={findDatePosted}
+              >
+                <option value="any">Any time</option>
+                <option value="24h">Last 24 hours</option>
+                <option value="3d">Last 3 days</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+              </select>
+            </div>
+            <div className="find-row">
+              <label className="find-label" htmlFor="find-max">Max jobs</label>
+              <input
+                className="scraping-input"
+                disabled={findLoading}
+                id="find-max"
+                inputMode="numeric"
+                min={1} max={50}
+                onChange={(ev) => setFindMaxJobs(ev.target.value)}
+                type="number"
+                value={findMaxJobs}
+              />
+            </div>
+            <button
+              className="primary-btn action-btn"
+              disabled={findLoading || !findRole.trim()}
+              type="submit"
+            >
+              {findLoading ? "Queuing…" : "Find & Save Jobs"}
+            </button>
+          </form>
+          {findError ? <p className="error-text">{findError}</p> : null}
+          {findMessage ? <p className="success-text">{findMessage}</p> : null}
+        </div>
 
         <div className="autofill-panel">
           <p className="muted autofill-hint">
