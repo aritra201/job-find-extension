@@ -38,6 +38,8 @@ export type ScrapingSearchPayload = {
   skills?: string[]
   board_tokens?: string[]
   location?: string
+  /** Country name e.g. "India", "United States" */
+  country?: string
   experience_min_years?: number
   experience_max_years?: number
   work_mode?: string

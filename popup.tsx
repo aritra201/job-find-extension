@@ -8,7 +8,9 @@ import {
   findContactInfoRequest,
   formAutofillMapRequest,
   startScrapingSearchRequest,
-  type DiscoveredContact
+  fetchCountriesRequest,
+  type DiscoveredContact,
+  type Country,
 } from "~lib/api"
 import { requestFormAutofillApply, requestFormAutofillScan } from "~lib/form-autofill-tab"
 import { DASHBOARD_URL } from "~lib/config"
@@ -109,6 +111,8 @@ function IndexPopup() {
   const [findLoading, setFindLoading] = useState(false)
   const [findMessage, setFindMessage] = useState("")
   const [findError, setFindError] = useState("")
+  const [countries, setCountries] = useState<Country[]>([])
+  const [findCountry, setFindCountry] = useState("")
 
   async function getDashboardTabs() {
     const origin = getDashboardOrigin()
@@ -179,6 +183,53 @@ function IndexPopup() {
     )
   }
 
+  /** Map browser IANA timezone → country name matching the countries API. */
+  function detectCountryFromTimezone(): string {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const map: Record<string, string> = {
+      "Asia/Kolkata": "India", "Asia/Calcutta": "India",
+      "America/New_York": "United States", "America/Chicago": "United States",
+      "America/Los_Angeles": "United States", "America/Denver": "United States",
+      "America/Phoenix": "United States", "America/Anchorage": "United States",
+      "America/Toronto": "Canada", "America/Vancouver": "Canada",
+      "Europe/London": "United Kingdom",
+      "Europe/Paris": "France", "Europe/Berlin": "Germany",
+      "Europe/Amsterdam": "Netherlands", "Europe/Stockholm": "Sweden",
+      "Europe/Zurich": "Switzerland", "Europe/Warsaw": "Poland",
+      "Europe/Madrid": "Spain", "Europe/Rome": "Italy",
+      "Asia/Dubai": "United Arab Emirates", "Asia/Riyadh": "Saudi Arabia",
+      "Asia/Kuwait": "Kuwait", "Asia/Muscat": "Oman",
+      "Asia/Singapore": "Singapore", "Asia/Tokyo": "Japan",
+      "Asia/Shanghai": "China", "Asia/Hong_Kong": "Hong Kong",
+      "Asia/Seoul": "South Korea", "Asia/Bangkok": "Thailand",
+      "Asia/Karachi": "Pakistan", "Asia/Dhaka": "Bangladesh",
+      "Asia/Colombo": "Sri Lanka", "Asia/Kathmandu": "Nepal",
+      "Australia/Sydney": "Australia", "Australia/Melbourne": "Australia",
+      "Pacific/Auckland": "New Zealand",
+      "Africa/Cairo": "Egypt", "Africa/Lagos": "Nigeria",
+      "America/Sao_Paulo": "Brazil", "America/Argentina/Buenos_Aires": "Argentina",
+      "America/Mexico_City": "Mexico",
+      "Europe/Moscow": "Russia", "Europe/Istanbul": "Turkey",
+    }
+    return map[tz] ?? "India"
+  }
+
+  async function loadCountries() {
+    try {
+      const res = await fetchCountriesRequest()
+      const list = res.data ?? []
+      setCountries(list)
+      const detected = detectCountryFromTimezone()
+      // find exact match, fall back to first country named "India"
+      const match = list.find((c) => c.name === detected)
+        ?? list.find((c) => c.name === "India")
+      if (match) setFindCountry(match.name)
+      else if (list.length) setFindCountry(list[0].name)
+    } catch {
+      // non-critical — country filter just stays empty
+    }
+  }
+
   const bootstrap = useCallback(async () => {
     setAuthBusy(true)
     try {
@@ -194,6 +245,7 @@ function IndexPopup() {
 
       const res = await getMeRequest()
       setUser((res.data as MeUser) || null)
+      loadCountries()
     } catch {
       await clearSessionTokens()
       setUser(null)
@@ -221,6 +273,7 @@ function IndexPopup() {
       setUser(u || null)
       setPassword("")
       setShowPassword(false)
+      loadCountries()
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : "Login failed")
     } finally {
@@ -256,13 +309,14 @@ function IndexPopup() {
       const res = await startScrapingSearchRequest({
         role: findRole.trim(),
         location: findLocation.trim() || undefined,
+        country: findCountry || undefined,
         experience_min_years: findExpMin !== "" ? parseInt(findExpMin, 10) : undefined,
         experience_max_years: findExpMax !== "" ? parseInt(findExpMax, 10) : undefined,
         work_mode: findWorkMode !== "any" ? findWorkMode : undefined,
         date_posted: findDatePosted !== "any" ? findDatePosted : undefined,
         sources: [findPlatform],
         result_limit: Math.min(50, Math.max(1, parseInt(findMaxJobs, 10) || 15)),
-        run_name: `${findRole.trim()} — ${findPlatform}`
+        run_name: `${findRole.trim()} — ${findPlatform} — ${findCountry || "any"}`
       })
       setFindMessage(
         `Search queued (run #${res.data?.id ?? "?"}). Jobs will appear in your dashboard in a few minutes.`
@@ -624,11 +678,29 @@ function IndexPopup() {
               type="text"
               value={findRole}
             />
+            <div className="find-row">
+              <label className="find-label" htmlFor="find-country">Country</label>
+              <select
+                className="scraping-input"
+                disabled={findLoading}
+                id="find-country"
+                onChange={(ev) => setFindCountry(ev.target.value)}
+                value={findCountry}
+              >
+                <option value="">Any country (no filter)</option>
+                {countries.map((c) => (
+                  <option key={c.id} value={c.name}>{c.name}</option>
+                ))}
+              </select>
+              <p className="muted find-country-hint">
+                Defaults to India from your timezone; choose &quot;Any country&quot; to omit country from the request.
+              </p>
+            </div>
             <input
               className="scraping-input"
               disabled={findLoading}
               onChange={(ev) => setFindLocation(ev.target.value)}
-              placeholder="Location  (e.g. Bangalore)"
+              placeholder="City / State  (e.g. Bangalore)"
               type="text"
               value={findLocation}
             />

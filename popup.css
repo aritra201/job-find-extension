@@ -332,3 +332,9 @@ input:focus {
   line-height: 1.35;
   margin: 0;
 }
+
+.find-country-hint {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  margin: 4px 0 0;
+}

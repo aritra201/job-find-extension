@@ -219,3 +219,10 @@ export async function startScrapingSearchRequest(payload: ScrapingSearchPayload)
     body: JSON.stringify(payload)
   })
 }
+
+export type Country = { id: number; name: string }
+
+/** Fetch all supported countries (public endpoint — no auth required). */
+export async function fetchCountriesRequest() {
+  return apiRequest<Country[]>("/countries", { method: "GET" })
+}
