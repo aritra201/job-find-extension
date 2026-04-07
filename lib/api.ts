@@ -226,3 +226,10 @@ export type Country = { id: number; name: string }
 export async function fetchCountriesRequest() {
   return apiRequest<Country[]>("/countries", { method: "GET" })
 }
+
+export type CityOption = { id: number; name: string }
+
+/** Fetch city/state list for India suggestions (public endpoint). */
+export async function fetchCitiesRequest() {
+  return apiRequest<CityOption[]>("/cities", { method: "GET" })
+}

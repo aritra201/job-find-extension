@@ -9,8 +9,10 @@ import {
   formAutofillMapRequest,
   startScrapingSearchRequest,
   fetchCountriesRequest,
+  fetchCitiesRequest,
   type DiscoveredContact,
   type Country,
+  type CityOption,
 } from "~lib/api"
 import { requestFormAutofillApply, requestFormAutofillScan } from "~lib/form-autofill-tab"
 import { DASHBOARD_URL } from "~lib/config"
@@ -113,6 +115,9 @@ function IndexPopup() {
   const [findError, setFindError] = useState("")
   const [countries, setCountries] = useState<Country[]>([])
   const [findCountry, setFindCountry] = useState("")
+  const [cities, setCities] = useState<CityOption[]>([])
+
+  const isIndiaCountry = findCountry === "India"
 
   async function getDashboardTabs() {
     const origin = getDashboardOrigin()
@@ -257,6 +262,23 @@ function IndexPopup() {
   useEffect(() => {
     bootstrap()
   }, [bootstrap])
+
+  /** City suggestions from API — only fetched when country is India. */
+  useEffect(() => {
+    if (findCountry !== "India" || !user) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetchCitiesRequest()
+        if (!cancelled) setCities(res.data ?? [])
+      } catch {
+        if (!cancelled) setCities([])
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [findCountry, user])
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
@@ -696,14 +718,53 @@ function IndexPopup() {
                 Defaults to India from your timezone; choose &quot;Any country&quot; to omit country from the request.
               </p>
             </div>
-            <input
-              className="scraping-input"
-              disabled={findLoading}
-              onChange={(ev) => setFindLocation(ev.target.value)}
-              placeholder="City / State  (e.g. Bangalore)"
-              type="text"
-              value={findLocation}
-            />
+            <div className="find-row">
+              <label className="find-label" htmlFor="find-location">
+                City / state {isIndiaCountry ? "(search or type)" : "(manual)"}
+              </label>
+              {isIndiaCountry ? (
+                <>
+                  <input
+                    autoComplete="off"
+                    className="scraping-input"
+                    disabled={findLoading}
+                    id="find-location"
+                    list="hirereach-cities-datalist"
+                    onChange={(ev) => setFindLocation(ev.target.value)}
+                    placeholder="Search list or type any city, state…"
+                    type="text"
+                    value={findLocation}
+                  />
+                  <datalist id="hirereach-cities-datalist">
+                    {cities.map((c) => (
+                      <option key={c.id} value={c.name} />
+                    ))}
+                  </datalist>
+                  <p className="muted find-country-hint">
+                    Suggestions load from your API for India. You can still enter text not in the list.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <input
+                    className="scraping-input"
+                    disabled={findLoading}
+                    id="find-location"
+                    onChange={(ev) => setFindLocation(ev.target.value)}
+                    placeholder={
+                      findCountry
+                        ? "City / state (enter manually)"
+                        : "City / state (optional, manual)"
+                    }
+                    type="text"
+                    value={findLocation}
+                  />
+                  <p className="muted find-country-hint">
+                    City list is only available when country is India. Enter location manually here.
+                  </p>
+                </>
+              )}
+            </div>
             <div className="find-exp-row">
               <input
                 className="scraping-input"
