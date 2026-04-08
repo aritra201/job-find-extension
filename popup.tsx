@@ -6,6 +6,7 @@ import {
   loginRequest,
   logoutRequest,
   findContactInfoRequest,
+  captureCompanyContactsRequest,
   formAutofillMapRequest,
   startScrapingSearchRequest,
   fetchCountriesRequest,
@@ -14,6 +15,10 @@ import {
   type Country,
   type CityOption,
 } from "~lib/api"
+import {
+  EXTRACT_COMPANY_MESSAGE_TYPE,
+  type CompanyExtractResult
+} from "~lib/extract-company"
 import { requestFormAutofillApply, requestFormAutofillScan } from "~lib/form-autofill-tab"
 import { DASHBOARD_URL } from "~lib/config"
 import { EXTRACT_MESSAGE_TYPE, type ExtractResult } from "~lib/extract-job"
@@ -45,6 +50,31 @@ type SessionBridgeResponse = {
   error?: string
   accessToken?: string
   refreshToken?: string
+}
+
+async function requestExtractCompanyFromActiveTab(): Promise<CompanyExtractResult> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+  if (!tab?.id) {
+    return { ok: false, error: "No active tab." }
+  }
+
+  return new Promise((resolve) => {
+    chrome.tabs.sendMessage(tab.id!, { type: EXTRACT_COMPANY_MESSAGE_TYPE }, (response) => {
+      if (chrome.runtime.lastError) {
+        resolve({
+          ok: false,
+          error:
+            "Could not read this page. Open a company or team page, refresh the tab, then try again."
+        })
+        return
+      }
+      if (!response || typeof response !== "object") {
+        resolve({ ok: false, error: "Unexpected response from the page." })
+        return
+      }
+      resolve(response as CompanyExtractResult)
+    })
+  })
 }
 
 async function requestExtractFromActiveTab(): Promise<ExtractResult> {
@@ -95,6 +125,11 @@ function IndexPopup() {
   const [contacts, setContacts] = useState<DiscoveredContact[] | null>(null)
   const [contactLoading, setContactLoading] = useState(false)
   const [contactError, setContactError] = useState("")
+
+  const [captureJobIdInput, setCaptureJobIdInput] = useState("")
+  const [companyCapBusy, setCompanyCapBusy] = useState(false)
+  const [companyCapError, setCompanyCapError] = useState("")
+  const [companyCapMessage, setCompanyCapMessage] = useState("")
 
   const [autofillBusy, setAutofillBusy] = useState(false)
   const [autofillMessage, setAutofillMessage] = useState("")
@@ -381,6 +416,47 @@ function IndexPopup() {
       setAutofillError(err instanceof Error ? err.message : "Autofill failed")
     } finally {
       setAutofillBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (savedJobId != null) {
+      setCaptureJobIdInput(String(savedJobId))
+    }
+  }, [savedJobId])
+
+  async function handleCaptureCompanyPage() {
+    setCompanyCapBusy(true)
+    setCompanyCapError("")
+    setCompanyCapMessage("")
+    try {
+      const ext = await requestExtractCompanyFromActiveTab()
+      if (!ext.ok) {
+        setCompanyCapError(ext.error)
+        return
+      }
+      const jobIdTrim = captureJobIdInput.trim()
+      const job_id =
+        jobIdTrim && /^\d+$/.test(jobIdTrim) ? Number.parseInt(jobIdTrim, 10) : undefined
+      const res = await captureCompanyContactsRequest({
+        source: ext.source,
+        job_id,
+        company_name: ext.company_name,
+        company_domain: ext.company_domain,
+        page_url: ext.page_url,
+        contacts: ext.contacts,
+        raw_text: ext.raw_text
+      })
+      const n = res.data?.contacts?.length ?? 0
+      setCompanyCapMessage(
+        n
+          ? `Saved ${n} contact(s).${res.data?.queued ? " Background processing queued." : ""}`
+          : "Saved."
+      )
+    } catch (err) {
+      setCompanyCapError(err instanceof Error ? err.message : "Capture failed")
+    } finally {
+      setCompanyCapBusy(false)
     }
   }
 
@@ -675,6 +751,35 @@ function IndexPopup() {
           </>
         ) : null}
 
+        <div className="autofill-panel">
+          <p className="muted autofill-hint">
+            <strong>Company contacts</strong> — on a company site or LinkedIn company page, saves
+            visible mailto, LinkedIn profile (/in/), and tel links to your dashboard.
+          </p>
+          <label className="find-label" htmlFor="cc-job-id">
+            Optional job ID (links capture to a saved job)
+          </label>
+          <input
+            className="scraping-input"
+            id="cc-job-id"
+            inputMode="numeric"
+            onChange={(ev) => setCaptureJobIdInput(ev.target.value)}
+            placeholder="e.g. 64 — use the id from Jobs in the dashboard"
+            type="text"
+            value={captureJobIdInput}
+          />
+          <button
+            className="ghost-btn action-btn"
+            disabled={companyCapBusy}
+            onClick={() => void handleCaptureCompanyPage()}
+            type="button"
+          >
+            {companyCapBusy ? "Saving…" : "Capture company page"}
+          </button>
+          {companyCapError ? <p className="error-text">{companyCapError}</p> : null}
+          {companyCapMessage ? <p className="success-text">{companyCapMessage}</p> : null}
+        </div>
+
         <div className="autofill-panel find-jobs-panel">
           <p className="muted autofill-hint"><strong>Find &amp; Save Jobs</strong> — the backend searches the platform and saves matches to your dashboard.</p>
           <form className="scraping-form" onSubmit={handleFindJobs}>
@@ -861,6 +966,9 @@ function IndexPopup() {
         </div>
 
         <div className="links-row links-row-bottom">
+          <a href={`${DASHBOARD_URL}/app/company-contacts`} rel="noreferrer" target="_blank">
+            Company contacts
+          </a>
           <a href={`${DASHBOARD_URL}/app/jobs`} rel="noreferrer" target="_blank">
             View saved jobs
           </a>

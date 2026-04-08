@@ -1,6 +1,10 @@
 import type { PlasmoCSConfig } from "plasmo"
 
 import { retryJobStructureRequest } from "~lib/api"
+import {
+  EXTRACT_COMPANY_MESSAGE_TYPE,
+  extractCompanyFromPage
+} from "~lib/extract-company"
 import { EXTRACT_MESSAGE_TYPE, extractJobFromPage } from "~lib/extract-job"
 import {
   ACCESS_TOKEN_KEY,
@@ -104,6 +108,19 @@ chrome.runtime.onMessage.addListener(
       sendResponse({
         ok: false,
         error: e instanceof Error ? e.message : "Extraction failed"
+      })
+    }
+    return true
+  }
+
+  if (message?.type === EXTRACT_COMPANY_MESSAGE_TYPE) {
+    try {
+      const result = extractCompanyFromPage()
+      sendResponse(result)
+    } catch (e) {
+      sendResponse({
+        ok: false,
+        error: e instanceof Error ? e.message : "Company extraction failed"
       })
     }
     return true

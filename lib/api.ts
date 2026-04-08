@@ -188,6 +188,39 @@ export async function findContactInfoRequest(jobId: number) {
   })
 }
 
+export type CompanyCaptureContactPayload = {
+  full_name?: string | null
+  job_title?: string | null
+  linkedin_url?: string | null
+  email?: string | null
+  phone?: string | null
+}
+
+export type CompanyCaptureRequestPayload = {
+  source: "company_website" | "linkedin_company" | "extension_other"
+  job_id?: number
+  company_name: string
+  company_domain?: string | null
+  page_url: string
+  contacts: CompanyCaptureContactPayload[]
+  raw_text?: string | null
+}
+
+export type CompanyCaptureResponseData = {
+  company: { id: number; name: string; domain: string | null }
+  contacts: { id: number; full_name: string | null; email: string | null }[]
+  sources_created: number
+  queued: boolean
+}
+
+export async function captureCompanyContactsRequest(payload: CompanyCaptureRequestPayload) {
+  return apiRequest<CompanyCaptureResponseData>("/company-contacts/capture", {
+    method: "POST",
+    auth: true,
+    body: JSON.stringify(payload)
+  })
+}
+
 export type FormAutofillMapResponseData = {
   fills: { field_key: string; value: string }[]
 }
