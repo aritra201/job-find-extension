@@ -63,18 +63,48 @@ body {
   gap: 10px;
 }
 
+/* Matches `frontend/src/index.css` — `.brand-row`, `.brand-logo`, `.eyebrow` (app topbar). */
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 0.72rem;
+  margin-bottom: 0.14rem;
+}
+
+.brand-logo {
+  width: 52px;
+  height: 52px;
+  border-radius: 0.85rem;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.58);
+  box-shadow: 0 8px 18px rgba(8, 54, 69, 0.16);
+  flex-shrink: 0;
+}
+
 .popup-header {
   display: grid;
-  gap: 4px;
+  gap: 0.36rem;
 }
 
 .eyebrow {
   text-transform: uppercase;
   letter-spacing: 0.14em;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 800;
-  color: var(--primary);
+  color: #0d7391;
   margin: 0;
+  font-family: var(--sans);
+}
+
+.popup-context-label {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--ink-500);
+  margin: 0;
+  font-family: var(--sans);
 }
 
 h1 {

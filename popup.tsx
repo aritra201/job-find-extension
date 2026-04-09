@@ -15,6 +15,7 @@ import {
   type CityOption,
 } from "~lib/api"
 import { requestFormAutofillApply, requestFormAutofillScan } from "~lib/form-autofill-tab"
+import { HIREREACH_LOGO_URL } from "~lib/branding"
 import { DASHBOARD_URL } from "~lib/config"
 import { EXTRACT_MESSAGE_TYPE, type ExtractResult } from "~lib/extract-job"
 import {
@@ -45,6 +46,20 @@ type SessionBridgeResponse = {
   error?: string
   accessToken?: string
   refreshToken?: string
+}
+
+function PopupBrandBar() {
+  return (
+    <div className="brand-row">
+      <img
+        alt="HireReach logo"
+        className="brand-logo"
+        decoding="async"
+        src={HIREREACH_LOGO_URL}
+      />
+      <p className="eyebrow">HireReach</p>
+    </div>
+  )
 }
 
 async function requestExtractFromActiveTab(): Promise<ExtractResult> {
@@ -478,6 +493,7 @@ function IndexPopup() {
     return (
       <div className="popup-root">
         <div className="popup-card">
+          <PopupBrandBar />
           <p className="muted">Loading...</p>
         </div>
       </div>
@@ -489,7 +505,8 @@ function IndexPopup() {
       <div className="popup-root">
         <div className="popup-card">
           <header className="popup-header">
-            <p className="eyebrow">HireReach Extension</p>
+            <PopupBrandBar />
+            <p className="popup-context-label">Extension</p>
             <h1>Sign in to save jobs</h1>
             <p className="muted">Same account as your dashboard. Tokens stay in this browser.</p>
           </header>
@@ -552,7 +569,8 @@ function IndexPopup() {
     <div className="popup-root">
       <div className="popup-card">
         <header className="popup-header">
-          <p className="eyebrow">HireReach Extension</p>
+          <PopupBrandBar />
+          <p className="popup-context-label">Extension</p>
           <h1>{displayName}</h1>
           <p className="muted">Extract the job on the active tab, then save it to your dashboard.</p>
         </header>
