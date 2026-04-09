@@ -23,6 +23,11 @@
   box-sizing: border-box;
 }
 
+button,
+select {
+  font-family: inherit;
+}
+
 html,
 body {
   margin: 0;
@@ -137,6 +142,15 @@ input {
   background: #ffffff;
 }
 
+.password-toggle-btn:focus-visible {
+  outline: 2px solid rgba(20, 143, 182, 0.4);
+  outline-offset: 1px;
+}
+
+.password-toggle-btn:active {
+  transform: translateY(-50%) scale(0.96);
+}
+
 input:focus {
   outline: 2px solid rgba(20, 143, 182, 0.23);
   border-color: rgba(20, 143, 182, 0.44);
@@ -168,6 +182,16 @@ input:focus {
   box-shadow: 0 14px 24px rgba(14, 120, 151, 0.28);
 }
 
+.primary-btn:focus-visible {
+  outline: 2px solid rgba(20, 143, 182, 0.55);
+  outline-offset: 2px;
+}
+
+.primary-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 4px 12px rgba(14, 120, 151, 0.32);
+}
+
 .primary-btn:disabled {
   opacity: 0.62;
   cursor: not-allowed;
@@ -181,6 +205,17 @@ input:focus {
 
 .ghost-btn:hover {
   background: var(--surface-hover);
+}
+
+.ghost-btn:focus-visible {
+  outline: 2px solid rgba(20, 143, 182, 0.4);
+  outline-offset: 2px;
+}
+
+.ghost-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  background: rgba(255, 255, 255, 0.52);
+  box-shadow: inset 0 2px 6px rgba(4, 22, 39, 0.1);
 }
 
 .error-text,
@@ -253,10 +288,22 @@ input:focus {
   padding: 5px 8px;
   background: rgba(255, 255, 255, 0.46);
   border: 1px solid rgba(20, 143, 182, 0.14);
+  display: inline-flex;
+  align-items: center;
+  transition: transform 100ms ease, background 100ms ease;
 }
 
 .links-row a:hover {
   background: rgba(255, 255, 255, 0.78);
+}
+
+.links-row a:active {
+  transform: scale(0.98);
+}
+
+.links-row a:focus-visible {
+  outline: 2px solid rgba(20, 143, 182, 0.45);
+  outline-offset: 2px;
 }
 
 /* ── Contact discovery ── */
@@ -337,4 +384,115 @@ input:focus {
   font-size: 0.72rem;
   line-height: 1.35;
   margin: 4px 0 0;
+}
+
+/* ── Find jobs / scraping (platform chips + form) ── */
+
+.find-jobs-panel {
+  margin-top: 4px;
+}
+
+.scraping-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.find-platform-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.platform-chip {
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.8rem;
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(12, 28, 48, 0.28);
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--ink-700);
+  cursor: pointer;
+  transition:
+    transform 100ms ease,
+    box-shadow 100ms ease,
+    background 100ms ease,
+    border-color 100ms ease,
+    color 100ms ease;
+}
+
+.platform-chip:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(20, 143, 182, 0.45);
+  color: var(--ink-900);
+}
+
+.platform-chip:focus-visible {
+  outline: 2px solid rgba(20, 143, 182, 0.45);
+  outline-offset: 2px;
+}
+
+.platform-chip:active:not(:disabled) {
+  transform: scale(0.96);
+  background: rgba(255, 255, 255, 0.72);
+  border-color: var(--primary-deep);
+  box-shadow: inset 0 2px 6px rgba(4, 22, 39, 0.12);
+}
+
+.platform-chip.active {
+  background: linear-gradient(145deg, rgba(20, 143, 182, 0.22), rgba(255, 255, 255, 0.88));
+  border-color: var(--primary);
+  color: var(--ink-950);
+  box-shadow: 0 2px 8px rgba(14, 120, 151, 0.2);
+}
+
+.platform-chip.active:active:not(:disabled) {
+  box-shadow: inset 0 2px 8px rgba(4, 22, 39, 0.14);
+}
+
+.platform-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.scraping-input {
+  font: inherit;
+  width: 100%;
+  color: var(--ink-950);
+  padding: 9px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.84);
+}
+
+.scraping-input:focus {
+  outline: 2px solid rgba(20, 143, 182, 0.23);
+  border-color: rgba(20, 143, 182, 0.44);
+}
+
+.scraping-input:disabled {
+  opacity: 0.62;
+}
+
+.find-row {
+  display: grid;
+  gap: 4px;
+}
+
+.find-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-700);
+}
+
+.find-exp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.find-exp-row .scraping-input {
+  flex: 1;
+  min-width: 0;
 }
