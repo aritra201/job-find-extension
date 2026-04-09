@@ -131,8 +131,14 @@ function IndexPopup() {
   const [countries, setCountries] = useState<Country[]>([])
   const [findCountry, setFindCountry] = useState("")
   const [cities, setCities] = useState<CityOption[]>([])
+  const trimmedFindCountry = findCountry.trim()
+  const matchedCountry = trimmedFindCountry
+    ? countries.find((country) => country.name.toLowerCase() === trimmedFindCountry.toLowerCase())
+    : undefined
+  const normalizedFindCountry = matchedCountry?.name ?? trimmedFindCountry
+  const hasExactCountryMatch = Boolean(matchedCountry)
 
-  const isIndiaCountry = findCountry === "India"
+  const isIndiaCountry = normalizedFindCountry === "India"
 
   async function getDashboardTabs() {
     const origin = getDashboardOrigin()
@@ -280,7 +286,7 @@ function IndexPopup() {
 
   /** City suggestions from API — only fetched when country is India. */
   useEffect(() => {
-    if (findCountry !== "India" || !user) return
+    if (normalizedFindCountry !== "India" || !user) return
     let cancelled = false
     void (async () => {
       try {
@@ -293,7 +299,7 @@ function IndexPopup() {
     return () => {
       cancelled = true
     }
-  }, [findCountry, user])
+  }, [normalizedFindCountry, user])
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
@@ -346,14 +352,14 @@ function IndexPopup() {
       const res = await startScrapingSearchRequest({
         role: findRole.trim(),
         location: findLocation.trim() || undefined,
-        country: findCountry || undefined,
+        country: normalizedFindCountry || undefined,
         experience_min_years: findExpMin !== "" ? parseInt(findExpMin, 10) : undefined,
         experience_max_years: findExpMax !== "" ? parseInt(findExpMax, 10) : undefined,
         work_mode: findWorkMode !== "any" ? findWorkMode : undefined,
         date_posted: findDatePosted !== "any" ? findDatePosted : undefined,
         sources: [findPlatform],
         result_limit: Math.min(50, Math.max(1, parseInt(findMaxJobs, 10) || 15)),
-        run_name: `${findRole.trim()} — ${findPlatform} — ${findCountry || "any"}`
+        run_name: `${findRole.trim()} — ${findPlatform} — ${normalizedFindCountry || "any"}`
       })
       setFindMessage(
         `Search queued (run #${res.data?.id ?? "?"}). Jobs will appear in your dashboard in a few minutes.`
@@ -720,21 +726,30 @@ function IndexPopup() {
             />
             <div className="find-row">
               <label className="find-label" htmlFor="find-country">Country</label>
-              <select
+              <input
+                autoComplete="off"
                 className="scraping-input"
                 disabled={findLoading}
                 id="find-country"
+                list="hirereach-countries-datalist"
                 onChange={(ev) => setFindCountry(ev.target.value)}
+                placeholder="Search list or leave blank for any country"
+                type="text"
                 value={findCountry}
-              >
-                <option value="">Any country (no filter)</option>
+              />
+              <datalist id="hirereach-countries-datalist">
                 {countries.map((c) => (
-                  <option key={c.id} value={c.name}>{c.name}</option>
+                  <option key={c.id} value={c.name} />
                 ))}
-              </select>
+              </datalist>
               <p className="muted find-country-hint">
-                Defaults to India from your timezone; choose &quot;Any country&quot; to omit country from the request.
+                Defaults to India from your timezone. Clear the field to omit country from the request.
               </p>
+              {findCountry.trim() && !hasExactCountryMatch ? (
+                <p className="muted find-country-hint">
+                  Pick a suggested country name for best results, or clear the field to search all countries.
+                </p>
+              ) : null}
             </div>
             <div className="find-row">
               <label className="find-label" htmlFor="find-location">
