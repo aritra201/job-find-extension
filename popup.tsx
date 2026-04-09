@@ -7,9 +7,15 @@ import {
   logoutRequest,
   findContactInfoRequest,
   formAutofillMapRequest,
-  type DiscoveredContact
+  startScrapingSearchRequest,
+  fetchCountriesRequest,
+  fetchCitiesRequest,
+  type DiscoveredContact,
+  type Country,
+  type CityOption,
 } from "~lib/api"
 import { requestFormAutofillApply, requestFormAutofillScan } from "~lib/form-autofill-tab"
+import { HIREREACH_LOGO_URL } from "~lib/branding"
 import { DASHBOARD_URL } from "~lib/config"
 import { EXTRACT_MESSAGE_TYPE, type ExtractResult } from "~lib/extract-job"
 import {
@@ -40,6 +46,20 @@ type SessionBridgeResponse = {
   error?: string
   accessToken?: string
   refreshToken?: string
+}
+
+function PopupBrandBar() {
+  return (
+    <div className="brand-row">
+      <img
+        alt="HireReach logo"
+        className="brand-logo"
+        decoding="async"
+        src={HIREREACH_LOGO_URL}
+      />
+      <p className="eyebrow">HireReach</p>
+    </div>
+  )
 }
 
 async function requestExtractFromActiveTab(): Promise<ExtractResult> {
@@ -94,6 +114,31 @@ function IndexPopup() {
   const [autofillBusy, setAutofillBusy] = useState(false)
   const [autofillMessage, setAutofillMessage] = useState("")
   const [autofillError, setAutofillError] = useState("")
+
+  // ── Find Jobs (server-side scraping) ─────────────────────────────────────────
+  type FindPlatform = "linkedin" | "indeed" | "naukri"
+  const [findPlatform, setFindPlatform] = useState<FindPlatform>("linkedin")
+  const [findRole, setFindRole] = useState("")
+  const [findLocation, setFindLocation] = useState("")
+  const [findExpMin, setFindExpMin] = useState("")
+  const [findExpMax, setFindExpMax] = useState("")
+  const [findWorkMode, setFindWorkMode] = useState("any")
+  const [findDatePosted, setFindDatePosted] = useState("any")
+  const [findMaxJobs, setFindMaxJobs] = useState("15")
+  const [findLoading, setFindLoading] = useState(false)
+  const [findMessage, setFindMessage] = useState("")
+  const [findError, setFindError] = useState("")
+  const [countries, setCountries] = useState<Country[]>([])
+  const [findCountry, setFindCountry] = useState("")
+  const [cities, setCities] = useState<CityOption[]>([])
+  const trimmedFindCountry = findCountry.trim()
+  const matchedCountry = trimmedFindCountry
+    ? countries.find((country) => country.name.toLowerCase() === trimmedFindCountry.toLowerCase())
+    : undefined
+  const normalizedFindCountry = matchedCountry?.name ?? trimmedFindCountry
+  const hasExactCountryMatch = Boolean(matchedCountry)
+
+  const isIndiaCountry = normalizedFindCountry === "India"
 
   async function getDashboardTabs() {
     const origin = getDashboardOrigin()
@@ -164,6 +209,53 @@ function IndexPopup() {
     )
   }
 
+  /** Map browser IANA timezone → country name matching the countries API. */
+  function detectCountryFromTimezone(): string {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const map: Record<string, string> = {
+      "Asia/Kolkata": "India", "Asia/Calcutta": "India",
+      "America/New_York": "United States", "America/Chicago": "United States",
+      "America/Los_Angeles": "United States", "America/Denver": "United States",
+      "America/Phoenix": "United States", "America/Anchorage": "United States",
+      "America/Toronto": "Canada", "America/Vancouver": "Canada",
+      "Europe/London": "United Kingdom",
+      "Europe/Paris": "France", "Europe/Berlin": "Germany",
+      "Europe/Amsterdam": "Netherlands", "Europe/Stockholm": "Sweden",
+      "Europe/Zurich": "Switzerland", "Europe/Warsaw": "Poland",
+      "Europe/Madrid": "Spain", "Europe/Rome": "Italy",
+      "Asia/Dubai": "United Arab Emirates", "Asia/Riyadh": "Saudi Arabia",
+      "Asia/Kuwait": "Kuwait", "Asia/Muscat": "Oman",
+      "Asia/Singapore": "Singapore", "Asia/Tokyo": "Japan",
+      "Asia/Shanghai": "China", "Asia/Hong_Kong": "Hong Kong",
+      "Asia/Seoul": "South Korea", "Asia/Bangkok": "Thailand",
+      "Asia/Karachi": "Pakistan", "Asia/Dhaka": "Bangladesh",
+      "Asia/Colombo": "Sri Lanka", "Asia/Kathmandu": "Nepal",
+      "Australia/Sydney": "Australia", "Australia/Melbourne": "Australia",
+      "Pacific/Auckland": "New Zealand",
+      "Africa/Cairo": "Egypt", "Africa/Lagos": "Nigeria",
+      "America/Sao_Paulo": "Brazil", "America/Argentina/Buenos_Aires": "Argentina",
+      "America/Mexico_City": "Mexico",
+      "Europe/Moscow": "Russia", "Europe/Istanbul": "Turkey",
+    }
+    return map[tz] ?? "India"
+  }
+
+  async function loadCountries() {
+    try {
+      const res = await fetchCountriesRequest()
+      const list = res.data ?? []
+      setCountries(list)
+      const detected = detectCountryFromTimezone()
+      // find exact match, fall back to first country named "India"
+      const match = list.find((c) => c.name === detected)
+        ?? list.find((c) => c.name === "India")
+      if (match) setFindCountry(match.name)
+      else if (list.length) setFindCountry(list[0].name)
+    } catch {
+      // non-critical — country filter just stays empty
+    }
+  }
+
   const bootstrap = useCallback(async () => {
     setAuthBusy(true)
     try {
@@ -179,6 +271,7 @@ function IndexPopup() {
 
       const res = await getMeRequest()
       setUser((res.data as MeUser) || null)
+      loadCountries()
     } catch {
       await clearSessionTokens()
       setUser(null)
@@ -190,6 +283,23 @@ function IndexPopup() {
   useEffect(() => {
     bootstrap()
   }, [bootstrap])
+
+  /** City suggestions from API — only fetched when country is India. */
+  useEffect(() => {
+    if (normalizedFindCountry !== "India" || !user) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetchCitiesRequest()
+        if (!cancelled) setCities(res.data ?? [])
+      } catch {
+        if (!cancelled) setCities([])
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [normalizedFindCountry, user])
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
@@ -206,6 +316,7 @@ function IndexPopup() {
       setUser(u || null)
       setPassword("")
       setShowPassword(false)
+      loadCountries()
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : "Login failed")
     } finally {
@@ -227,6 +338,37 @@ function IndexPopup() {
     setContactError("")
     setAutofillMessage("")
     setAutofillError("")
+    setFindMessage("")
+    setFindError("")
+  }
+
+  async function handleFindJobs(e: React.FormEvent) {
+    e.preventDefault()
+    if (!findRole.trim()) return
+    setFindLoading(true)
+    setFindMessage("")
+    setFindError("")
+    try {
+      const res = await startScrapingSearchRequest({
+        role: findRole.trim(),
+        location: findLocation.trim() || undefined,
+        country: normalizedFindCountry || undefined,
+        experience_min_years: findExpMin !== "" ? parseInt(findExpMin, 10) : undefined,
+        experience_max_years: findExpMax !== "" ? parseInt(findExpMax, 10) : undefined,
+        work_mode: findWorkMode !== "any" ? findWorkMode : undefined,
+        date_posted: findDatePosted !== "any" ? findDatePosted : undefined,
+        sources: [findPlatform],
+        result_limit: Math.min(50, Math.max(1, parseInt(findMaxJobs, 10) || 15)),
+        run_name: `${findRole.trim()} — ${findPlatform} — ${normalizedFindCountry || "any"}`
+      })
+      setFindMessage(
+        `Search queued (run #${res.data?.id ?? "?"}). Jobs will appear in your dashboard in a few minutes.`
+      )
+    } catch (err) {
+      setFindError(err instanceof Error ? err.message : "Search failed")
+    } finally {
+      setFindLoading(false)
+    }
   }
 
   async function handleAutofillFromResume() {
@@ -357,6 +499,7 @@ function IndexPopup() {
     return (
       <div className="popup-root">
         <div className="popup-card">
+          <PopupBrandBar />
           <p className="muted">Loading...</p>
         </div>
       </div>
@@ -368,7 +511,8 @@ function IndexPopup() {
       <div className="popup-root">
         <div className="popup-card">
           <header className="popup-header">
-            <p className="eyebrow">HireReach Extension</p>
+            <PopupBrandBar />
+            <p className="popup-context-label">Extension</p>
             <h1>Sign in to save jobs</h1>
             <p className="muted">Same account as your dashboard. Tokens stay in this browser.</p>
           </header>
@@ -431,7 +575,8 @@ function IndexPopup() {
     <div className="popup-root">
       <div className="popup-card">
         <header className="popup-header">
-          <p className="eyebrow">HireReach Extension</p>
+          <PopupBrandBar />
+          <p className="popup-context-label">Extension</p>
           <h1>{displayName}</h1>
           <p className="muted">Extract the job on the active tab, then save it to your dashboard.</p>
         </header>
@@ -553,6 +698,184 @@ function IndexPopup() {
             ) : null}
           </>
         ) : null}
+
+        <div className="autofill-panel find-jobs-panel">
+          <p className="muted autofill-hint"><strong>Find &amp; Save Jobs</strong> — the backend searches the platform and saves matches to your dashboard.</p>
+          <form className="scraping-form" onSubmit={handleFindJobs}>
+            <div className="find-platform-row">
+              {(["linkedin", "indeed", "naukri"] as const).map((p) => (
+                <button
+                  className={`platform-chip${findPlatform === p ? " active" : ""}`}
+                  disabled={findLoading}
+                  key={p}
+                  onClick={() => setFindPlatform(p)}
+                  type="button"
+                >
+                  {p === "linkedin" ? "LinkedIn" : p === "indeed" ? "Indeed" : "Naukri"}
+                </button>
+              ))}
+            </div>
+            <input
+              className="scraping-input"
+              disabled={findLoading}
+              onChange={(ev) => setFindRole(ev.target.value)}
+              placeholder="Role  (e.g. Node.js Backend Developer)"
+              required
+              type="text"
+              value={findRole}
+            />
+            <div className="find-row">
+              <label className="find-label" htmlFor="find-country">Country</label>
+              <input
+                autoComplete="off"
+                className="scraping-input"
+                disabled={findLoading}
+                id="find-country"
+                list="hirereach-countries-datalist"
+                onChange={(ev) => setFindCountry(ev.target.value)}
+                placeholder="Search list or leave blank for any country"
+                type="text"
+                value={findCountry}
+              />
+              <datalist id="hirereach-countries-datalist">
+                {countries.map((c) => (
+                  <option key={c.id} value={c.name} />
+                ))}
+              </datalist>
+              <p className="muted find-country-hint">
+                Defaults to India from your timezone. Clear the field to omit country from the request.
+              </p>
+              {findCountry.trim() && !hasExactCountryMatch ? (
+                <p className="muted find-country-hint">
+                  Pick a suggested country name for best results, or clear the field to search all countries.
+                </p>
+              ) : null}
+            </div>
+            <div className="find-row">
+              <label className="find-label" htmlFor="find-location">
+                City / state {isIndiaCountry ? "(search or type)" : "(manual)"}
+              </label>
+              {isIndiaCountry ? (
+                <>
+                  <input
+                    autoComplete="off"
+                    className="scraping-input"
+                    disabled={findLoading}
+                    id="find-location"
+                    list="hirereach-cities-datalist"
+                    onChange={(ev) => setFindLocation(ev.target.value)}
+                    placeholder="Search list or type any city, state…"
+                    type="text"
+                    value={findLocation}
+                  />
+                  <datalist id="hirereach-cities-datalist">
+                    {cities.map((c) => (
+                      <option key={c.id} value={c.name} />
+                    ))}
+                  </datalist>
+                  <p className="muted find-country-hint">
+                    Suggestions load from your API for India. You can still enter text not in the list.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <input
+                    className="scraping-input"
+                    disabled={findLoading}
+                    id="find-location"
+                    onChange={(ev) => setFindLocation(ev.target.value)}
+                    placeholder={
+                      findCountry
+                        ? "City / state (enter manually)"
+                        : "City / state (optional, manual)"
+                    }
+                    type="text"
+                    value={findLocation}
+                  />
+                  <p className="muted find-country-hint">
+                    City list is only available when country is India. Enter location manually here.
+                  </p>
+                </>
+              )}
+            </div>
+            <div className="find-exp-row">
+              <input
+                className="scraping-input"
+                disabled={findLoading}
+                inputMode="numeric"
+                min={0} max={20}
+                onChange={(ev) => setFindExpMin(ev.target.value)}
+                placeholder="Min yrs"
+                type="number"
+                value={findExpMin}
+              />
+              <span className="muted">–</span>
+              <input
+                className="scraping-input"
+                disabled={findLoading}
+                inputMode="numeric"
+                min={0} max={20}
+                onChange={(ev) => setFindExpMax(ev.target.value)}
+                placeholder="Max yrs"
+                type="number"
+                value={findExpMax}
+              />
+            </div>
+            <div className="find-row">
+              <label className="find-label" htmlFor="find-mode">Work mode</label>
+              <select
+                className="scraping-input"
+                disabled={findLoading}
+                id="find-mode"
+                onChange={(ev) => setFindWorkMode(ev.target.value)}
+                value={findWorkMode}
+              >
+                <option value="any">Any</option>
+                <option value="remote">Remote</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="onsite">On-site</option>
+              </select>
+            </div>
+            <div className="find-row">
+              <label className="find-label" htmlFor="find-date">Date posted</label>
+              <select
+                className="scraping-input"
+                disabled={findLoading}
+                id="find-date"
+                onChange={(ev) => setFindDatePosted(ev.target.value)}
+                value={findDatePosted}
+              >
+                <option value="any">Any time</option>
+                <option value="24h">Last 24 hours</option>
+                <option value="3d">Last 3 days</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+              </select>
+            </div>
+            <div className="find-row">
+              <label className="find-label" htmlFor="find-max">Max jobs</label>
+              <input
+                className="scraping-input"
+                disabled={findLoading}
+                id="find-max"
+                inputMode="numeric"
+                min={1} max={50}
+                onChange={(ev) => setFindMaxJobs(ev.target.value)}
+                type="number"
+                value={findMaxJobs}
+              />
+            </div>
+            <button
+              className="primary-btn action-btn"
+              disabled={findLoading || !findRole.trim()}
+              type="submit"
+            >
+              {findLoading ? "Queuing…" : "Find & Save Jobs"}
+            </button>
+          </form>
+          {findError ? <p className="error-text">{findError}</p> : null}
+          {findMessage ? <p className="success-text">{findMessage}</p> : null}
+        </div>
 
         <div className="autofill-panel">
           <p className="muted autofill-hint">

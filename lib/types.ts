@@ -32,3 +32,20 @@ export type ApiEnvelope<T> = {
   message?: string
   data?: T
 }
+
+export type ScrapingSearchPayload = {
+  role: string
+  skills?: string[]
+  board_tokens?: string[]
+  location?: string
+  /** Country name e.g. "India", "United States" */
+  country?: string
+  experience_min_years?: number
+  experience_max_years?: number
+  work_mode?: string
+  /** '24h' | '3d' | '7d' | '30d' — omit for any time */
+  date_posted?: string
+  result_limit?: number
+  sources?: string[]
+  run_name?: string
+}
