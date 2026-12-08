@@ -43,6 +43,7 @@ export type ScrapingSearchPayload = {
   experience_min_years?: number
   experience_max_years?: number
   work_mode?: string
+  employment_type?: string
   /** '24h' | '3d' | '7d' | '30d' — omit for any time */
   date_posted?: string
   result_limit?: number

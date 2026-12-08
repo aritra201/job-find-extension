@@ -526,3 +526,18 @@ input:focus {
   flex: 1;
   min-width: 0;
 }
+
+.find-section-label {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-700);
+}
+
+.find-filter-hint {
+  font-size: 0.72rem;
+  line-height: 1.4;
+  margin: 0 0 2px;
+}

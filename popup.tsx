@@ -30,6 +30,15 @@ import {
   getSavedJobIdForKeys,
   markKeysAsSaved
 } from "~lib/job-saved-storage"
+import { detectCountryFromTimezone } from "~lib/detect-country-from-timezone"
+import {
+  DATE_POSTED_DEFAULT_BY_PLATFORM,
+  FIND_PLATFORMS,
+  PLATFORM_UI,
+  buildScrapingSearchPayload,
+  datePostedOptions,
+  type FindPlatform
+} from "~lib/find-jobs-filters"
 import { clearSessionTokens, hasSessionTokens, setSessionTokens } from "~lib/storage-session"
 import type { JobIntakePayload } from "~lib/types"
 
@@ -115,15 +124,17 @@ function IndexPopup() {
   const [autofillMessage, setAutofillMessage] = useState("")
   const [autofillError, setAutofillError] = useState("")
 
-  // ── Find Jobs (server-side scraping) ─────────────────────────────────────────
-  type FindPlatform = "linkedin" | "indeed" | "naukri"
+  // ── Find Jobs (server-side scraping) — aligned with dashboard FindJobsPage ──
   const [findPlatform, setFindPlatform] = useState<FindPlatform>("linkedin")
   const [findRole, setFindRole] = useState("")
   const [findLocation, setFindLocation] = useState("")
   const [findExpMin, setFindExpMin] = useState("")
   const [findExpMax, setFindExpMax] = useState("")
   const [findWorkMode, setFindWorkMode] = useState("any")
-  const [findDatePosted, setFindDatePosted] = useState("any")
+  const [findEmploymentType, setFindEmploymentType] = useState("any")
+  const [findDatePosted, setFindDatePosted] = useState(
+    DATE_POSTED_DEFAULT_BY_PLATFORM.linkedin
+  )
   const [findMaxJobs, setFindMaxJobs] = useState("15")
   const [findLoading, setFindLoading] = useState(false)
   const [findMessage, setFindMessage] = useState("")
@@ -139,6 +150,19 @@ function IndexPopup() {
   const hasExactCountryMatch = Boolean(matchedCountry)
 
   const isIndiaCountry = normalizedFindCountry === "India"
+  const isNaukri = findPlatform === "naukri"
+  const platformUi = PLATFORM_UI[findPlatform]
+
+  function selectFindPlatform(id: FindPlatform) {
+    setFindPlatform(id)
+    setFindDatePosted(DATE_POSTED_DEFAULT_BY_PLATFORM[id] ?? "any")
+    if (id !== "linkedin") {
+      setFindEmploymentType("any")
+    }
+    if (id === "naukri") {
+      setFindCountry((prev) => (prev.trim() ? prev : "India"))
+    }
+  }
 
   async function getDashboardTabs() {
     const origin = getDashboardOrigin()
@@ -209,37 +233,6 @@ function IndexPopup() {
     )
   }
 
-  /** Map browser IANA timezone → country name matching the countries API. */
-  function detectCountryFromTimezone(): string {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-    const map: Record<string, string> = {
-      "Asia/Kolkata": "India", "Asia/Calcutta": "India",
-      "America/New_York": "United States", "America/Chicago": "United States",
-      "America/Los_Angeles": "United States", "America/Denver": "United States",
-      "America/Phoenix": "United States", "America/Anchorage": "United States",
-      "America/Toronto": "Canada", "America/Vancouver": "Canada",
-      "Europe/London": "United Kingdom",
-      "Europe/Paris": "France", "Europe/Berlin": "Germany",
-      "Europe/Amsterdam": "Netherlands", "Europe/Stockholm": "Sweden",
-      "Europe/Zurich": "Switzerland", "Europe/Warsaw": "Poland",
-      "Europe/Madrid": "Spain", "Europe/Rome": "Italy",
-      "Asia/Dubai": "United Arab Emirates", "Asia/Riyadh": "Saudi Arabia",
-      "Asia/Kuwait": "Kuwait", "Asia/Muscat": "Oman",
-      "Asia/Singapore": "Singapore", "Asia/Tokyo": "Japan",
-      "Asia/Shanghai": "China", "Asia/Hong_Kong": "Hong Kong",
-      "Asia/Seoul": "South Korea", "Asia/Bangkok": "Thailand",
-      "Asia/Karachi": "Pakistan", "Asia/Dhaka": "Bangladesh",
-      "Asia/Colombo": "Sri Lanka", "Asia/Kathmandu": "Nepal",
-      "Australia/Sydney": "Australia", "Australia/Melbourne": "Australia",
-      "Pacific/Auckland": "New Zealand",
-      "Africa/Cairo": "Egypt", "Africa/Lagos": "Nigeria",
-      "America/Sao_Paulo": "Brazil", "America/Argentina/Buenos_Aires": "Argentina",
-      "America/Mexico_City": "Mexico",
-      "Europe/Moscow": "Russia", "Europe/Istanbul": "Turkey",
-    }
-    return map[tz] ?? "India"
-  }
-
   async function loadCountries() {
     try {
       const res = await fetchCountriesRequest()
@@ -284,9 +277,9 @@ function IndexPopup() {
     bootstrap()
   }, [bootstrap])
 
-  /** City suggestions from API — only fetched when country is India. */
+  /** City suggestions — India list (Naukri or country = India), same as dashboard. */
   useEffect(() => {
-    if (normalizedFindCountry !== "India" || !user) return
+    if ((!isNaukri && normalizedFindCountry !== "India") || !user) return
     let cancelled = false
     void (async () => {
       try {
@@ -299,7 +292,7 @@ function IndexPopup() {
     return () => {
       cancelled = true
     }
-  }, [normalizedFindCountry, user])
+  }, [isNaukri, normalizedFindCountry, user])
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
@@ -349,20 +342,21 @@ function IndexPopup() {
     setFindMessage("")
     setFindError("")
     try {
-      const res = await startScrapingSearchRequest({
-        role: findRole.trim(),
-        location: findLocation.trim() || undefined,
-        country: normalizedFindCountry || undefined,
-        experience_min_years: findExpMin !== "" ? parseInt(findExpMin, 10) : undefined,
-        experience_max_years: findExpMax !== "" ? parseInt(findExpMax, 10) : undefined,
-        work_mode: findWorkMode !== "any" ? findWorkMode : undefined,
-        date_posted: findDatePosted !== "any" ? findDatePosted : undefined,
-        sources: [findPlatform],
-        result_limit: Math.min(50, Math.max(1, parseInt(findMaxJobs, 10) || 15)),
-        run_name: `${findRole.trim()} — ${findPlatform} — ${normalizedFindCountry || "any"}`
+      const payload = buildScrapingSearchPayload({
+        platform: findPlatform,
+        role: findRole,
+        location: findLocation,
+        normalizedCountry: normalizedFindCountry,
+        expMin: findExpMin,
+        expMax: findExpMax,
+        workMode: findWorkMode,
+        employmentType: findEmploymentType,
+        datePosted: findDatePosted,
+        maxJobs: findMaxJobs
       })
+      const res = await startScrapingSearchRequest(payload)
       setFindMessage(
-        `Search queued (run #${res.data?.id ?? "?"}). Jobs will appear in your dashboard in a few minutes.`
+        `Search queued (run #${res.data?.id ?? "?"}). New jobs appear under Jobs in a few minutes (structuring uses your active API key).`
       )
     } catch (err) {
       setFindError(err instanceof Error ? err.message : "Search failed")
@@ -700,62 +694,81 @@ function IndexPopup() {
         ) : null}
 
         <div className="autofill-panel find-jobs-panel">
-          <p className="muted autofill-hint"><strong>Find &amp; Save Jobs</strong> — the backend searches the platform and saves matches to your dashboard.</p>
+          <p className="muted autofill-hint">
+            <strong>Find &amp; Save Jobs</strong> — same filters and API as the dashboard Find Your Jobs page.
+          </p>
           <form className="scraping-form" onSubmit={handleFindJobs}>
             <div className="find-platform-row">
-              {(["linkedin", "indeed", "naukri"] as const).map((p) => (
+              {FIND_PLATFORMS.map((p) => (
                 <button
-                  className={`platform-chip${findPlatform === p ? " active" : ""}`}
+                  className={`platform-chip${findPlatform === p.id ? " active" : ""}`}
                   disabled={findLoading}
-                  key={p}
-                  onClick={() => setFindPlatform(p)}
+                  key={p.id}
+                  onClick={() => selectFindPlatform(p.id)}
                   type="button"
                 >
-                  {p === "linkedin" ? "LinkedIn" : p === "indeed" ? "Indeed" : "Naukri"}
+                  {p.label}
                 </button>
               ))}
             </div>
-            <input
-              className="scraping-input"
-              disabled={findLoading}
-              onChange={(ev) => setFindRole(ev.target.value)}
-              placeholder="Role  (e.g. Node.js Backend Developer)"
-              required
-              type="text"
-              value={findRole}
-            />
+
             <div className="find-row">
-              <label className="find-label" htmlFor="find-country">Country</label>
+              <label className="find-label" htmlFor="find-role">
+                Role
+              </label>
               <input
-                autoComplete="off"
                 className="scraping-input"
                 disabled={findLoading}
-                id="find-country"
-                list="hirereach-countries-datalist"
-                onChange={(ev) => setFindCountry(ev.target.value)}
-                placeholder="Search list or leave blank for any country"
+                id="find-role"
+                onChange={(ev) => setFindRole(ev.target.value)}
+                placeholder={platformUi.rolePlaceholder}
+                required
                 type="text"
-                value={findCountry}
+                value={findRole}
               />
-              <datalist id="hirereach-countries-datalist">
-                {countries.map((c) => (
-                  <option key={c.id} value={c.name} />
-                ))}
-              </datalist>
-              <p className="muted find-country-hint">
-                Defaults to India from your timezone. Clear the field to omit country from the request.
-              </p>
-              {findCountry.trim() && !hasExactCountryMatch ? (
-                <p className="muted find-country-hint">
-                  Pick a suggested country name for best results, or clear the field to search all countries.
-                </p>
-              ) : null}
             </div>
+
+            <p className="find-section-label">{isNaukri ? "Location (India)" : "Location"}</p>
+
+            {platformUi.worldwideLocation ? (
+              <div className="find-row">
+                <label className="find-label" htmlFor="find-country">
+                  Country
+                </label>
+                <input
+                  autoComplete="off"
+                  className="scraping-input"
+                  disabled={findLoading}
+                  id="find-country"
+                  list="hirereach-countries-datalist"
+                  onChange={(ev) => setFindCountry(ev.target.value)}
+                  placeholder="Search list or leave blank for any country"
+                  type="text"
+                  value={findCountry}
+                />
+                <datalist id="hirereach-countries-datalist">
+                  {countries.map((c) => (
+                    <option key={c.id} value={c.name} />
+                  ))}
+                </datalist>
+                {findCountry.trim() && !hasExactCountryMatch ? (
+                  <p className="muted find-country-hint">
+                    Pick a suggested country or clear for worldwide search.
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="muted find-country-hint">
+                Naukri searches use <strong>India</strong> only.
+              </p>
+            )}
+
             <div className="find-row">
               <label className="find-label" htmlFor="find-location">
-                City / state {isIndiaCountry ? "(search or type)" : "(manual)"}
+                City / state{" "}
+                {isNaukri || isIndiaCountry ? "(India list)" : "(optional)"}
               </label>
-              {isIndiaCountry ? (
+              {isNaukri || isIndiaCountry ? (
                 <>
                   <input
                     autoComplete="off"
@@ -773,98 +786,149 @@ function IndexPopup() {
                       <option key={c.id} value={c.name} />
                     ))}
                   </datalist>
-                  <p className="muted find-country-hint">
-                    Suggestions load from your API for India. You can still enter text not in the list.
-                  </p>
                 </>
               ) : (
-                <>
-                  <input
-                    className="scraping-input"
-                    disabled={findLoading}
-                    id="find-location"
-                    onChange={(ev) => setFindLocation(ev.target.value)}
-                    placeholder={
-                      findCountry
-                        ? "City / state (enter manually)"
-                        : "City / state (optional, manual)"
-                    }
-                    type="text"
-                    value={findLocation}
-                  />
-                  <p className="muted find-country-hint">
-                    City list is only available when country is India. Enter location manually here.
-                  </p>
-                </>
+                <input
+                  className="scraping-input"
+                  disabled={findLoading}
+                  id="find-location"
+                  onChange={(ev) => setFindLocation(ev.target.value)}
+                  placeholder="City / state (optional)"
+                  type="text"
+                  value={findLocation}
+                />
               )}
             </div>
-            <div className="find-exp-row">
-              <input
-                className="scraping-input"
-                disabled={findLoading}
-                inputMode="numeric"
-                min={0} max={20}
-                onChange={(ev) => setFindExpMin(ev.target.value)}
-                placeholder="Min yrs"
-                type="number"
-                value={findExpMin}
-              />
-              <span className="muted">–</span>
-              <input
-                className="scraping-input"
-                disabled={findLoading}
-                inputMode="numeric"
-                min={0} max={20}
-                onChange={(ev) => setFindExpMax(ev.target.value)}
-                placeholder="Max yrs"
-                type="number"
-                value={findExpMax}
-              />
-            </div>
+
+            <p className="find-section-label">{platformUi.filterTitle}</p>
+            {platformUi.filterHint ? (
+              <p className="muted find-filter-hint">{platformUi.filterHint}</p>
+            ) : null}
+
+            {platformUi.experience ? (
+              <div className="find-row">
+                <span className="find-label">
+                  {findPlatform === "linkedin"
+                    ? "Experience (years → level)"
+                    : "Experience (years)"}
+                </span>
+                <div className="find-exp-row">
+                  <input
+                    aria-label="Minimum years"
+                    className="scraping-input"
+                    disabled={findLoading}
+                    inputMode="numeric"
+                    max={20}
+                    min={0}
+                    onChange={(ev) => setFindExpMin(ev.target.value)}
+                    placeholder="Min"
+                    type="number"
+                    value={findExpMin}
+                  />
+                  <span className="muted">to</span>
+                  <input
+                    aria-label="Maximum years"
+                    className="scraping-input"
+                    disabled={findLoading}
+                    inputMode="numeric"
+                    max={20}
+                    min={0}
+                    onChange={(ev) => setFindExpMax(ev.target.value)}
+                    placeholder="Max"
+                    type="number"
+                    value={findExpMax}
+                  />
+                </div>
+                {platformUi.experienceHelp ? (
+                  <p className="muted find-country-hint">{platformUi.experienceHelp}</p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {platformUi.workMode ? (
+              <div className="find-row">
+                <label className="find-label" htmlFor="find-mode">
+                  Work mode
+                </label>
+                <select
+                  className="scraping-input"
+                  disabled={findLoading}
+                  id="find-mode"
+                  onChange={(ev) => setFindWorkMode(ev.target.value)}
+                  value={findWorkMode}
+                >
+                  <option value="any">Any</option>
+                  <option value="remote">Remote</option>
+                  <option value="hybrid">Hybrid</option>
+                  <option value="onsite">On-site</option>
+                </select>
+                {platformUi.workModeNote ? (
+                  <p className="muted find-country-hint">{platformUi.workModeNote}</p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {platformUi.employmentType ? (
+              <div className="find-row">
+                <label className="find-label" htmlFor="find-employment">
+                  Employment type
+                </label>
+                <select
+                  className="scraping-input"
+                  disabled={findLoading}
+                  id="find-employment"
+                  onChange={(ev) => setFindEmploymentType(ev.target.value)}
+                  value={findEmploymentType}
+                >
+                  <option value="any">Any</option>
+                  <option value="full-time">Full-time</option>
+                  <option value="part-time">Part-time</option>
+                  <option value="contract">Contract</option>
+                  <option value="temporary">Temporary</option>
+                  <option value="internship">Internship</option>
+                  <option value="volunteer">Volunteer</option>
+                </select>
+              </div>
+            ) : null}
+
+            {platformUi.datePosted ? (
+              <div className="find-row">
+                <label className="find-label" htmlFor="find-date">
+                  Date posted
+                </label>
+                <select
+                  className="scraping-input"
+                  disabled={findLoading}
+                  id="find-date"
+                  onChange={(ev) => setFindDatePosted(ev.target.value)}
+                  value={findDatePosted}
+                >
+                  {datePostedOptions(findPlatform).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
             <div className="find-row">
-              <label className="find-label" htmlFor="find-mode">Work mode</label>
-              <select
-                className="scraping-input"
-                disabled={findLoading}
-                id="find-mode"
-                onChange={(ev) => setFindWorkMode(ev.target.value)}
-                value={findWorkMode}
-              >
-                <option value="any">Any</option>
-                <option value="remote">Remote</option>
-                <option value="hybrid">Hybrid</option>
-                <option value="onsite">On-site</option>
-              </select>
-            </div>
-            <div className="find-row">
-              <label className="find-label" htmlFor="find-date">Date posted</label>
-              <select
-                className="scraping-input"
-                disabled={findLoading}
-                id="find-date"
-                onChange={(ev) => setFindDatePosted(ev.target.value)}
-                value={findDatePosted}
-              >
-                <option value="any">Any time</option>
-                <option value="24h">Last 24 hours</option>
-                <option value="3d">Last 3 days</option>
-                <option value="7d">Last 7 days</option>
-                <option value="30d">Last 30 days</option>
-              </select>
-            </div>
-            <div className="find-row">
-              <label className="find-label" htmlFor="find-max">Max jobs</label>
+              <label className="find-label" htmlFor="find-max">
+                Max jobs (1–50)
+              </label>
               <input
                 className="scraping-input"
                 disabled={findLoading}
                 id="find-max"
                 inputMode="numeric"
-                min={1} max={50}
+                max={50}
+                min={1}
                 onChange={(ev) => setFindMaxJobs(ev.target.value)}
                 type="number"
                 value={findMaxJobs}
               />
             </div>
+
             <button
               className="primary-btn action-btn"
               disabled={findLoading || !findRole.trim()}
