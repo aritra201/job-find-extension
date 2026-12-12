@@ -120,7 +120,7 @@ export function buildScrapingSearchPayload(form: FindJobsFormValues): ScrapingSe
     date_posted:
       platformUi.datePosted && form.datePosted !== "any" ? form.datePosted : undefined,
     sources: [form.platform],
-    result_limit: Math.min(50, Math.max(1, parseInt(form.maxJobs, 10) || 15)),
+    result_limit: Math.min(30, Math.max(1, parseInt(form.maxJobs, 10) || 10)),
     run_name: `${role} — ${form.platform} — ${countryForSearch || "any"}`
   }
 }

@@ -914,14 +914,14 @@ function IndexPopup() {
 
             <div className="find-row">
               <label className="find-label" htmlFor="find-max">
-                Max jobs (1–50)
+                Max jobs (1–30)
               </label>
               <input
                 className="scraping-input"
                 disabled={findLoading}
                 id="find-max"
                 inputMode="numeric"
-                max={50}
+                max={30}
                 min={1}
                 onChange={(ev) => setFindMaxJobs(ev.target.value)}
                 type="number"
